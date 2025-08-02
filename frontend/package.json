@@ -17,7 +17,7 @@
     "@mui/icons-material": "^5.14.19",
     "@emotion/react": "^11.11.1",
     "@emotion/styled": "^11.11.0",
-    "@mediapipe/face_detection": "^0.4.1675469240",
+    "@mediapipe/face_detection": "^0.4.1646425229",
     "@mediapipe/camera_utils": "^0.3.1675466862",
     "@types/node": "^16.18.68",
     "@types/react": "^18.2.45",
