@@ -59,7 +59,7 @@ const FaceDetectionPanel: React.FC<FaceDetectionPanelProps> = ({
     analyzeFaceContent,
     updateConfig,
   } = useFaceDetection({
-    autoInitialize: false, // Temporarily disabled for testing core features
+    autoInitialize: false, // Disabled due to MediaPipe WASM compatibility issues
     config: {
       model: 'short',
       minDetectionConfidence: minConfidence / 100,
@@ -197,10 +197,11 @@ const FaceDetectionPanel: React.FC<FaceDetectionPanelProps> = ({
         </Typography>
       </Box>
 
-      {/* Temporary Notice */}
+      {/* Status Notice */}
       <Alert severity="info" sx={{ mb: 2 }}>
         <Typography variant="body2">
-          <strong>Face detection is temporarily disabled</strong> to focus on testing core features:
+          <strong>Face detection is temporarily disabled</strong> due to MediaPipe WASM compatibility issues.
+          <br />All other features are fully functional:
           <br />• ✅ Image viewer with zoom and pan (Hold Alt + Drag)
           <br />• ✅ Selection tools (Click "Select" then draw rectangles)
           <br />• ✅ Clear selection functionality
