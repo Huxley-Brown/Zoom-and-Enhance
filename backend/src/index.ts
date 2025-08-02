@@ -1,5 +1,4 @@
 import express from 'express';
-import path from 'path';
 import { applyMiddleware, errorHandler, notFoundHandler } from './middleware';
 import { logger } from './utils/logger';
 import { taskScheduler } from './utils/scheduler';
@@ -23,7 +22,7 @@ app.use('/api/files', fileRoutes);
 app.use('/api/enhance', enhanceRoutes);
 
 // Main API info endpoint
-app.get('/api', (req, res) => {
+app.get('/api', (_req, res) => {
   res.json({
     name: 'Zoom & Enhance API Server',
     version: '1.0.0',
@@ -54,7 +53,7 @@ app.get('/api', (req, res) => {
 });
 
 // System status endpoint
-app.get('/api/status', async (req, res) => {
+app.get('/api/status', async (_req, res) => {
   try {
     const [storageStats, aiHealth, taskStatus] = await Promise.all([
       fileManager.getStorageStats(),

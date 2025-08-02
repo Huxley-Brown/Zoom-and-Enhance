@@ -192,7 +192,7 @@ class ApiClient {
       headers: {
         'Content-Type': 'multipart/form-data',
       },
-      onUploadProgress: onProgress,
+      onUploadProgress: onProgress as any, // Type assertion to fix strict type checking
     });
   }
 

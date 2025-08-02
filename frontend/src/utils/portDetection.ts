@@ -1,38 +1,30 @@
-// Utility to find an available port for development
+// Port detection utility
 const isPortAvailable = async (port: number): Promise<boolean> => {
   try {
-    const response = await fetch(`http://localhost:${port}`, {
+    await fetch(`http://localhost:${port}`, {
       method: 'HEAD',
       mode: 'no-cors',
     });
-    return false; // Port is busy if we get a response
+    return true;
   } catch {
-    return true; // Port is available if fetch fails
+    return false;
   }
 };
 
-export const findAvailablePort = async (startPort: number = 3000): Promise<number> => {
-  let port = startPort;
-  let attempts = 0;
-  const maxAttempts = 10;
-
-  while (attempts < maxAttempts) {
-    if (await isPortAvailable(port)) {
-      return port;
-    }
-    port++;
-    attempts++;
-  }
-
-  // If no port found, return the last attempted port
-  console.warn(`No available port found after ${maxAttempts} attempts. Using port ${port}`);
-  return port;
-};
-
-export const detectPortConflict = (): boolean => {
-  // Check if we're running on a different port than expected
-  const currentPort = window.location.port;
-  const expectedPort = process.env.PORT || '3000';
+export const detectAvailablePorts = async (ports: number[]): Promise<number[]> => {
+  const results = await Promise.all(
+    ports.map(async (port) => ({
+      port,
+      available: await isPortAvailable(port),
+    }))
+  );
   
-  return currentPort !== expectedPort;
+  return results
+    .filter(result => result.available)
+    .map(result => result.port);
+};
+
+export default {
+  isPortAvailable,
+  detectAvailablePorts,
 }; 

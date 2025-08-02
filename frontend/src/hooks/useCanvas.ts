@@ -1,157 +1,89 @@
-import { useRef, useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useRef, useCallback } from 'react';
 import { FabricCanvasManager, CanvasConfig } from '../utils/fabricCanvas';
-import { fabric } from 'fabric';
 
-interface UseCanvasOptions extends CanvasConfig {
-  onImageLoad?: (image: fabric.Image) => void;
-  onSelectionChange?: (selection: fabric.Rect | null) => void;
+interface UseCanvasOptions {
+  config?: CanvasConfig;
+  autoResize?: boolean;
 }
 
-export const useCanvas = (options: UseCanvasOptions) => {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [canvasManager, setCanvasManager] = useState<FabricCanvasManager | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [currentImage, setCurrentImage] = useState<fabric.Image | null>(null);
-  const [currentSelection, setCurrentSelection] = useState<fabric.Rect | null>(null);
-  const [zoom, setZoom] = useState(1);
+interface UseCanvasReturn {
+  canvasManager: FabricCanvasManager | null;
+  isReady: boolean;
+  loadImage: (imageUrl: string) => Promise<void>;
+  setZoom: (level: number, point?: { x: number; y: number }) => void;
+  getZoom: () => number;
+  addSelection: () => void;
+  getSelection: () => { x: number; y: number; width: number; height: number } | null;
+  exportSelection: () => string | null;
+}
 
-  // Initialize canvas
+export const useCanvas = (
+  canvasRef: React.RefObject<HTMLCanvasElement>,
+  containerRef?: React.RefObject<HTMLElement>,
+  options: UseCanvasOptions = {}
+): UseCanvasReturn => {
+  const [canvasManager, setCanvasManager] = useState<FabricCanvasManager | null>(null);
+  const [isReady, setIsReady] = useState(false);
+  const managerRef = useRef<FabricCanvasManager | null>(null);
+
   useEffect(() => {
     if (!canvasRef.current) return;
 
-    const manager = new FabricCanvasManager(canvasRef.current, options);
-    setCanvasManager(manager);
-
-    // Setup zoom change listener
-    const canvas = manager.getCanvas();
-    if (canvas) {
-      canvas.on('after:render', () => {
-        setZoom(canvas.getZoom());
-      });
+    const manager = new FabricCanvasManager();
+    const container = containerRef?.current || canvasRef.current.parentElement;
+    
+    if (container) {
+      manager.initializeCanvas(canvasRef.current, container, options.config);
+      setCanvasManager(manager);
+      managerRef.current = manager;
+      setIsReady(true);
     }
 
     return () => {
-      manager.dispose();
-    };
-  }, [options]);
-
-  // Load image
-  const loadImage = useCallback(async (imageUrl: string) => {
-    if (!canvasManager) return;
-
-    setIsLoading(true);
-    try {
-      const image = await canvasManager.loadImage(imageUrl);
-      setCurrentImage(image);
-      options.onImageLoad?.(image);
-    } catch (error) {
-      console.error('Failed to load image:', error);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [canvasManager, options]);
-
-  // Load image from file
-  const loadImageFromFile = useCallback((file: File) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      if (e.target?.result) {
-        loadImage(e.target.result as string);
+      if (managerRef.current) {
+        managerRef.current.destroy();
+        managerRef.current = null;
       }
+      setCanvasManager(null);
+      setIsReady(false);
     };
-    reader.readAsDataURL(file);
-  }, [loadImage]);
+  }, [canvasRef, containerRef, options.config]);
 
-  // Zoom controls
-  const zoomIn = useCallback(() => {
-    canvasManager?.zoomIn();
-  }, [canvasManager]);
+  const loadImage = useCallback(async (imageUrl: string) => {
+    if (!managerRef.current) {
+      throw new Error('Canvas not ready');
+    }
+    await managerRef.current.loadImage(imageUrl);
+  }, []);
 
-  const zoomOut = useCallback(() => {
-    canvasManager?.zoomOut();
-  }, [canvasManager]);
+  const setZoom = useCallback((level: number, point?: { x: number; y: number }) => {
+    managerRef.current?.setZoom(level, point);
+  }, []);
 
-  const zoomToFit = useCallback(() => {
-    canvasManager?.zoomToFit();
-  }, [canvasManager]);
+  const getZoom = useCallback(() => {
+    return managerRef.current?.getZoom() || 1;
+  }, []);
 
-  const resetZoom = useCallback(() => {
-    canvasManager?.resetZoom();
-  }, [canvasManager]);
+  const addSelection = useCallback(() => {
+    managerRef.current?.addRectangleSelection();
+  }, []);
 
-  // Selection controls
-  const enableSelection = useCallback(() => {
-    if (!canvasManager) return;
-    
-    const rect = canvasManager.enableRectangleSelection();
-    setCurrentSelection(rect);
-    options.onSelectionChange?.(rect);
-  }, [canvasManager, options]);
-
-  const clearSelection = useCallback(() => {
-    if (!canvasManager || !currentSelection) return;
-    
-    const canvas = canvasManager.getCanvas();
-    canvas?.remove(currentSelection);
-    setCurrentSelection(null);
-    options.onSelectionChange?.(null);
-  }, [canvasManager, currentSelection, options]);
-
-  const getSelectionCoordinates = useCallback(() => {
-    if (!canvasManager || !currentSelection) return null;
-    return canvasManager.getSelectionCoordinates(currentSelection);
-  }, [canvasManager, currentSelection]);
+  const getSelection = useCallback(() => {
+    return managerRef.current?.getSelectedArea() || null;
+  }, []);
 
   const exportSelection = useCallback(() => {
-    if (!canvasManager || !currentSelection || !currentImage) return null;
-    return canvasManager.exportSelection(currentSelection, currentImage);
-  }, [canvasManager, currentSelection, currentImage]);
-
-  // Canvas utilities
-  const clear = useCallback(() => {
-    canvasManager?.clear();
-    setCurrentImage(null);
-    setCurrentSelection(null);
-  }, [canvasManager]);
-
-  const exportCanvas = useCallback((format: string = 'image/png', quality: number = 1) => {
-    if (!canvasManager) return null;
-    return canvasManager.exportAsDataURL(format, quality);
-  }, [canvasManager]);
-
-  const resize = useCallback((width: number, height: number) => {
-    canvasManager?.resize(width, height);
-  }, [canvasManager]);
+    return managerRef.current?.exportSelection() || null;
+  }, []);
 
   return {
-    canvasRef,
     canvasManager,
-    isLoading,
-    currentImage,
-    currentSelection,
-    zoom,
-    
-    // Image operations
+    isReady,
     loadImage,
-    loadImageFromFile,
-    
-    // Zoom operations
-    zoomIn,
-    zoomOut,
-    zoomToFit,
-    resetZoom,
-    
-    // Selection operations
-    enableSelection,
-    clearSelection,
-    getSelectionCoordinates,
+    setZoom,
+    getZoom,
+    addSelection,
+    getSelection,
     exportSelection,
-    
-    // Canvas operations
-    clear,
-    exportCanvas,
-    resize,
   };
-};
-
-export default useCanvas; 
+}; 

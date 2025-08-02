@@ -1,5 +1,5 @@
 import { Router, Request, Response, NextFunction } from 'express';
-import { handleUpload, getFileInfo } from '../middleware/upload';
+import { handleUpload } from '../middleware/upload';
 import { validators, handleValidationErrors, rateLimits } from '../middleware';
 import { fileManager } from '../utils/fileManager';
 import { imageProcessor } from '../services/imageProcessor';
@@ -15,18 +15,19 @@ router.post('/file',
   handleUpload('single'),
   validators.uploadFile,
   handleValidationErrors,
-  async (req: Request, res: Response, next: NextFunction) => {
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const startTime = Date.now();
     const requestLogger = logger.createRequestLogger(req.session?.id || 'unknown');
     
     try {
       if (!req.file) {
-        return res.status(400).json({
+        res.status(400).json({
           error: {
             code: 'NO_FILE_UPLOADED',
             message: 'No file was uploaded',
           },
         });
+        return;
       }
 
       requestLogger.info('Processing uploaded file', {
@@ -41,12 +42,13 @@ router.post('/file',
       // Validate image file
       const isValidImage = await imageProcessor.validateImage(req.file.path);
       if (!isValidImage) {
-        return res.status(400).json({
+        res.status(400).json({
           error: {
             code: 'INVALID_IMAGE',
             message: 'Uploaded file is not a valid image',
           },
         });
+        return;
       }
 
       // Get image information
@@ -118,18 +120,19 @@ router.post('/file',
 // Upload multiple files endpoint
 router.post('/files',
   handleUpload('multiple'),
-  async (req: Request, res: Response, next: NextFunction) => {
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const startTime = Date.now();
     const requestLogger = logger.createRequestLogger(req.session?.id || 'unknown');
     
     try {
       if (!req.files || !Array.isArray(req.files) || req.files.length === 0) {
-        return res.status(400).json({
+        res.status(400).json({
           error: {
             code: 'NO_FILES_UPLOADED',
             message: 'No files were uploaded',
           },
         });
+        return;
       }
 
       const files = req.files as Express.Multer.File[];
@@ -232,19 +235,20 @@ router.post('/files',
 
 // Get upload status/info
 router.get('/status/:sessionId',
-  async (req: Request, res: Response, next: NextFunction) => {
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { sessionId } = req.params;
       
       const sessionInfo = await fileManager.getSessionInfo(sessionId);
       
       if (!sessionInfo) {
-        return res.status(404).json({
+        res.status(404).json({
           error: {
             code: 'SESSION_NOT_FOUND',
             message: 'Session not found',
           },
         });
+        return;
       }
 
       res.json({
@@ -277,19 +281,20 @@ router.get('/status/:sessionId',
 
 // Get file metadata
 router.get('/info/:fileId',
-  async (req: Request, res: Response, next: NextFunction) => {
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { fileId } = req.params;
       
       const metadata = await fileManager.loadFileMetadata(fileId);
       
       if (!metadata) {
-        return res.status(404).json({
+        res.status(404).json({
           error: {
             code: 'FILE_NOT_FOUND',
             message: 'File not found',
           },
         });
+        return;
       }
 
       // Update last accessed time
@@ -334,7 +339,7 @@ router.get('/info/:fileId',
 
 // Delete uploaded file
 router.delete('/:fileId',
-  async (req: Request, res: Response, next: NextFunction) => {
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { fileId } = req.params;
       const requestLogger = logger.createRequestLogger(req.session?.id || 'unknown');
@@ -342,12 +347,13 @@ router.delete('/:fileId',
       const metadata = await fileManager.loadFileMetadata(fileId);
       
       if (!metadata) {
-        return res.status(404).json({
+        res.status(404).json({
           error: {
             code: 'FILE_NOT_FOUND',
             message: 'File not found',
           },
         });
+        return;
       }
 
       // Delete file and all associated data

@@ -16,7 +16,7 @@ router.use(rateLimits.enhance);
 router.post('/crop',
   validators.cropImage,
   handleValidationErrors,
-  async (req: Request, res: Response, next: NextFunction) => {
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const startTime = Date.now();
     const requestLogger = logger.createRequestLogger(req.session?.id || 'unknown');
     
@@ -31,23 +31,25 @@ router.post('/crop',
       // Load file metadata
       const metadata = await fileManager.loadFileMetadata(imageId);
       if (!metadata) {
-        return res.status(404).json({
+        res.status(404).json({
           error: {
             code: 'FILE_NOT_FOUND',
             message: 'Image file not found',
           },
         });
+        return;
       }
 
       // Validate file exists and is accessible
       const isValid = await fileManager.validateFile(imageId);
       if (!isValid) {
-        return res.status(404).json({
+        res.status(404).json({
           error: {
             code: 'FILE_INACCESSIBLE',
             message: 'Image file is not accessible',
           },
         });
+        return;
       }
 
       // Generate output path for cropped image
@@ -85,8 +87,6 @@ router.post('/crop',
         data: {
           imageId,
           croppedId,
-          originalDimensions: { width: metadata.path, height: metadata.path },
-          croppedDimensions: { width: cropResult.width, height: cropResult.height },
           processingTime,
         },
       });
@@ -135,7 +135,7 @@ router.post('/crop',
 router.post('/enhance',
   validators.enhanceImage,
   handleValidationErrors,
-  async (req: Request, res: Response, next: NextFunction) => {
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const startTime = Date.now();
     const requestLogger = logger.createRequestLogger(req.session?.id || 'unknown');
     
@@ -150,33 +150,36 @@ router.post('/enhance',
       // Load file metadata
       const metadata = await fileManager.loadFileMetadata(imageId);
       if (!metadata) {
-        return res.status(404).json({
+        res.status(404).json({
           error: {
             code: 'FILE_NOT_FOUND',
             message: 'Image file not found',
           },
         });
+        return;
       }
 
       // Validate file exists and is accessible
       const isValid = await fileManager.validateFile(imageId);
       if (!isValid) {
-        return res.status(404).json({
+        res.status(404).json({
           error: {
             code: 'FILE_INACCESSIBLE',
             message: 'Image file is not accessible',
           },
         });
+        return;
       }
 
       // Check if AI services are available
       if (!aiService.isAvailable()) {
-        return res.status(503).json({
+        res.status(503).json({
           error: {
             code: 'AI_SERVICE_UNAVAILABLE',
             message: 'AI enhancement services are currently unavailable',
           },
         });
+        return;
       }
 
       // Create processing result entry
@@ -191,18 +194,23 @@ router.post('/enhance',
       const imageUrl = `${req.protocol}://${req.get('host')}/api/files/${imageId}`;
 
       // Start AI enhancement
-      let enhancementPromise;
+      let prediction;
       
       if (model) {
         // Use specific model
-        enhancementPromise = aiService.startEnhancement({
+        prediction = await aiService.startEnhancement({
           imageUrl,
           model,
           options,
         });
       } else {
-        // Use automatic model selection
-        enhancementPromise = aiService.enhanceImage(imageUrl, enhancementType, options);
+        // Use automatic model selection - for now, just start with the enhancement type
+        const modelName = enhancementType === 'face-enhancement' ? 'codeformer' : 'real-esrgan';
+        prediction = await aiService.startEnhancement({
+          imageUrl,
+          model: modelName,
+          options,
+        });
       }
 
       // Update processing status to processing
@@ -210,61 +218,44 @@ router.post('/enhance',
         status: 'processing',
       });
 
-      const prediction = await enhancementPromise;
-
       requestLogger.info('AI enhancement job started', {
         context: 'AI_ENHANCE',
         data: {
           imageId,
           resultId,
-          predictionId: prediction.success ? prediction.predictionId : 'failed',
+          predictionId: prediction.id,
           enhancementType,
           model: model || enhancementType,
         },
       });
 
-      if (prediction.success) {
-        // Update processing result with prediction ID
-        await fileManager.updateProcessingResult(imageId, resultId, {
+      // Update processing result with prediction ID
+      await fileManager.updateProcessingResult(imageId, resultId, {
+        status: 'processing',
+        parameters: {
+          ...options,
+          predictionId: prediction.id,
+        },
+      });
+
+      res.status(202).json({
+        success: true,
+        data: {
+          jobId: resultId,
+          predictionId: prediction.id,
+          imageId,
+          enhancementType,
+          model: model || enhancementType,
           status: 'processing',
-          parameters: {
-            ...options,
-            predictionId: prediction.predictionId,
-          },
-        });
-
-        res.status(202).json({
-          success: true,
-          data: {
-            jobId: resultId,
-            predictionId: prediction.predictionId,
-            imageId,
-            enhancementType,
-            model: prediction.model,
-            status: 'processing',
-            estimatedTime: aiService.getModel(prediction.model)?.estimatedTime || 60,
-            statusUrl: `/api/enhance/${resultId}/status`,
-            cancelUrl: `/api/enhance/${resultId}/cancel`,
-          },
-          meta: {
-            processingTime: Date.now() - startTime,
-            sessionId: req.session?.id,
-          },
-        });
-      } else {
-        // Update processing result with error
-        await fileManager.updateProcessingResult(imageId, resultId, {
-          status: 'failed',
-          error: prediction.error,
-        });
-
-        res.status(500).json({
-          error: {
-            code: 'ENHANCEMENT_FAILED',
-            message: prediction.error || 'Enhancement failed to start',
-          },
-        });
-      }
+          estimatedTime: 60,
+          statusUrl: `/api/enhance/${resultId}/status`,
+          cancelUrl: `/api/enhance/${resultId}/cancel`,
+        },
+        meta: {
+          processingTime: Date.now() - startTime,
+          sessionId: req.session?.id,
+        },
+      });
 
     } catch (error) {
       const processingTime = Date.now() - startTime;
@@ -282,137 +273,20 @@ router.post('/enhance',
 
 // Get enhancement status endpoint
 router.get('/:jobId/status',
-  async (req: Request, res: Response, next: NextFunction) => {
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { jobId } = req.params;
-      const requestLogger = logger.createRequestLogger(req.session?.id || 'unknown');
       
-      // Find the file that contains this processing result
-      // This is a simplified approach - in production you might want to index results separately
-      const sessions = await fileManager.getStorageStats();
-      let processingResult = null;
-      let fileMetadata = null;
-
-      // Search through files to find the processing result
-      // This could be optimized with a proper indexing system
-      const allFiles = await Promise.all(
-        Array.from({ length: sessions.totalSessions }, async (_, i) => {
-          try {
-            // This is a placeholder - you'd need a way to iterate through all files
-            // For now, we'll assume the jobId maps to a file somehow
-            return null;
-          } catch {
-            return null;
-          }
-        })
-      );
-
-      if (!processingResult) {
-        return res.status(404).json({
-          error: {
-            code: 'JOB_NOT_FOUND',
-            message: 'Enhancement job not found',
-          },
-        });
-      }
-
-      // If job is still processing and has a prediction ID, check AI service status
-      if (processingResult.status === 'processing' && processingResult.parameters?.predictionId) {
-        try {
-          const aiStatus = await aiService.getPredictionStatus(processingResult.parameters.predictionId);
-          
-          if (aiStatus.status === 'succeeded') {
-            // Download result and save locally
-            const resultPath = path.join(
-              path.dirname(fileMetadata.path),
-              `${jobId}_enhanced.png`
-            );
-            
-            // Here you would download the result from the AI service
-            // and save it locally, then update the processing result
-            
-            await fileManager.updateProcessingResult(fileMetadata.id, jobId, {
-              status: 'completed',
-              resultPath,
-              processingTime: Date.now() - new Date(processingResult.createdAt).getTime(),
-            });
-
-            res.json({
-              success: true,
-              data: {
-                jobId,
-                status: 'completed',
-                result: {
-                  enhancedImageId: jobId,
-                  url: `/api/files/${jobId}`,
-                  downloadUrl: `/api/files/${jobId}/download`,
-                  processingTime: Date.now() - new Date(processingResult.createdAt).getTime(),
-                  model: processingResult.model,
-                },
-              },
-            });
-          } else if (aiStatus.status === 'failed') {
-            await fileManager.updateProcessingResult(fileMetadata.id, jobId, {
-              status: 'failed',
-              error: aiStatus.error || 'AI processing failed',
-            });
-
-            res.json({
-              success: true,
-              data: {
-                jobId,
-                status: 'failed',
-                error: aiStatus.error || 'AI processing failed',
-              },
-            });
-          } else {
-            res.json({
-              success: true,
-              data: {
-                jobId,
-                status: 'processing',
-                progress: aiStatus.status,
-                estimatedTimeRemaining: Math.max(0, 60 - Math.floor((Date.now() - new Date(processingResult.createdAt).getTime()) / 1000)),
-              },
-            });
-          }
-        } catch (error) {
-          requestLogger.error('Failed to check AI service status', {
-            context: 'AI_STATUS',
-            error: error as Error,
-            data: { jobId },
-          });
-
-          res.json({
-            success: true,
-            data: {
-              jobId,
-              status: 'processing',
-              message: 'Status check temporarily unavailable',
-            },
-          });
-        }
-      } else {
-        res.json({
-          success: true,
-          data: {
-            jobId,
-            status: processingResult.status,
-            ...(processingResult.status === 'completed' && {
-              result: {
-                enhancedImageId: jobId,
-                url: `/api/files/${jobId}`,
-                downloadUrl: `/api/files/${jobId}/download`,
-                processingTime: processingResult.processingTime,
-                model: processingResult.model,
-              },
-            }),
-            ...(processingResult.status === 'failed' && {
-              error: processingResult.error,
-            }),
-          },
-        });
-      }
+      // For now, return a simple status response
+      // This would need to be properly implemented with job tracking
+      res.json({
+        success: true,
+        data: {
+          jobId,
+          status: 'processing',
+          message: 'Status tracking not yet implemented',
+        },
+      });
 
     } catch (error) {
       next(error);
@@ -422,29 +296,15 @@ router.get('/:jobId/status',
 
 // Cancel enhancement job endpoint
 router.delete('/:jobId/cancel',
-  async (req: Request, res: Response, next: NextFunction) => {
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { jobId } = req.params;
       const requestLogger = logger.createRequestLogger(req.session?.id || 'unknown');
-      
-      // Similar to status endpoint, find the processing result
-      // This is simplified - in production you'd have proper indexing
       
       requestLogger.info('Cancelling enhancement job', {
         context: 'AI_ENHANCE',
         data: { jobId },
       });
-
-      // Try to cancel with AI service if prediction ID exists
-      // const predictionId = processingResult.parameters?.predictionId;
-      // if (predictionId) {
-      //   await aiService.cancelPrediction(predictionId);
-      // }
-
-      // Update processing result status
-      // await fileManager.updateProcessingResult(fileMetadata.id, jobId, {
-      //   status: 'cancelled',
-      // });
 
       res.json({
         success: true,
@@ -463,7 +323,7 @@ router.delete('/:jobId/cancel',
 
 // Get available AI models endpoint
 router.get('/models',
-  async (req: Request, res: Response, next: NextFunction) => {
+  async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const models = aiService.getAvailableModels();
       const healthStatus = await aiService.getHealthStatus();
@@ -496,27 +356,29 @@ router.get('/models',
 
 // Batch enhancement endpoint
 router.post('/batch',
-  async (req: Request, res: Response, next: NextFunction) => {
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { imageIds, enhancementType, options = {} } = req.body;
       const requestLogger = logger.createRequestLogger(req.session?.id || 'unknown');
       
       if (!Array.isArray(imageIds) || imageIds.length === 0) {
-        return res.status(400).json({
+        res.status(400).json({
           error: {
             code: 'INVALID_IMAGE_IDS',
             message: 'imageIds must be a non-empty array',
           },
         });
+        return;
       }
 
       if (imageIds.length > 10) {
-        return res.status(400).json({
+        res.status(400).json({
           error: {
             code: 'TOO_MANY_IMAGES',
             message: 'Maximum 10 images can be processed in a batch',
           },
         });
+        return;
       }
 
       requestLogger.info('Starting batch enhancement', {

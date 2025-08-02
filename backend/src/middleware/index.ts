@@ -80,7 +80,7 @@ export const createRateLimit = (
     },
     standardHeaders: true,
     legacyHeaders: false,
-    handler: (req: Request, res: Response) => {
+    handler: (_req: Request, res: Response) => {
       res.status(429).json({
         error: {
           code: 'RATE_LIMIT_EXCEEDED',
@@ -142,7 +142,7 @@ export const securityHeaders = helmet({
 // Request size limiting
 export const requestSizeLimit = express.json({
   limit: '10mb', // For base64 encoded images
-  verify: (req: Request, res: Response, buf: Buffer) => {
+  verify: (_req: Request, _res: Response, buf: Buffer) => {
     const maxSize = 10 * 1024 * 1024; // 10MB
     if (buf.length > maxSize) {
       const error = new Error('Request too large') as ApiError;
@@ -153,34 +153,12 @@ export const requestSizeLimit = express.json({
   },
 });
 
-// Session middleware for tracking user sessions
-export const sessionMiddleware = (
-  req: Request,
-  res: Response,
-  next: NextFunction
-): void => {
-  // Generate or use existing session ID
-  let sessionId = req.headers['x-session-id'] as string;
-  
-  if (!sessionId) {
-    sessionId = `session_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-  }
-  
-  // Attach session to request
-  req.session = { id: sessionId };
-  
-  // Send session ID in response headers
-  res.setHeader('X-Session-ID', sessionId);
-  
-  next();
-};
-
 // Error handling middleware
 export const errorHandler = (
   err: ApiError,
   req: Request,
   res: Response,
-  next: NextFunction
+  _next: NextFunction
 ): void => {
   console.error('Error occurred:', {
     message: err.message,
@@ -238,7 +216,7 @@ export const notFoundHandler = (
 };
 
 // Health check endpoint
-export const healthCheck = (req: Request, res: Response): void => {
+export const healthCheck = (_req: Request, res: Response): void => {
   res.json({
     status: 'healthy',
     timestamp: new Date().toISOString(),
@@ -246,6 +224,24 @@ export const healthCheck = (req: Request, res: Response): void => {
     environment: env.NODE_ENV,
     version: process.env.npm_package_version || '1.0.0',
   });
+};
+
+// Simple session middleware
+const sessionMiddleware = (req: any, res: any, next: any): void => {
+  // Generate or use existing session ID
+  let sessionId = req.headers['x-session-id'] as string;
+  
+  if (!sessionId) {
+    sessionId = `session_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+  }
+  
+  // Attach session to request
+  req.session = { id: sessionId };
+  
+  // Send session ID in response headers
+  res.setHeader('X-Session-ID', sessionId);
+  
+  next();
 };
 
 // Apply all middleware to Express app

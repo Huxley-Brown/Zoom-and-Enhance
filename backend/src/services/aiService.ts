@@ -53,7 +53,7 @@ export interface PredictionStatus {
 }
 
 class AIService {
-  private replicate: Replicate;
+  private replicate: Replicate | null = null;
   private models: Map<string, AIModelConfig> = new Map();
 
   constructor() {
@@ -124,7 +124,7 @@ class AIService {
 
   // Start enhancement prediction
   public async startEnhancement(request: EnhancementRequest): Promise<PredictionStatus> {
-    if (!this.isAvailable()) {
+    if (!this.isAvailable() || !this.replicate) {
       throw new Error('AI services are not available. Please check API key configuration.');
     }
 
@@ -136,7 +136,7 @@ class AIService {
     try {
       console.log(`Starting ${request.model} enhancement for: ${request.imageUrl}`);
       
-      const input = this.prepareModelInput(request, modelConfig);
+      const input = this.prepareModelInput(request);
       
       const prediction = await this.replicate.predictions.create({
         version: modelConfig.version,
@@ -150,8 +150,8 @@ class AIService {
         status: prediction.status as any,
         input: prediction.input,
         output: prediction.output,
-        error: prediction.error,
-        logs: prediction.logs,
+        error: prediction.error as string | undefined,
+        logs: prediction.logs as string[] | undefined,
         created_at: prediction.created_at,
         started_at: prediction.started_at,
         completed_at: prediction.completed_at,
@@ -165,7 +165,7 @@ class AIService {
 
   // Get prediction status
   public async getPredictionStatus(predictionId: string): Promise<PredictionStatus> {
-    if (!this.isAvailable()) {
+    if (!this.isAvailable() || !this.replicate) {
       throw new Error('AI services are not available');
     }
 
@@ -177,8 +177,8 @@ class AIService {
         status: prediction.status as any,
         input: prediction.input,
         output: prediction.output,
-        error: prediction.error,
-        logs: prediction.logs,
+        error: prediction.error as string | undefined,
+        logs: prediction.logs as string[] | undefined,
         created_at: prediction.created_at,
         started_at: prediction.started_at,
         completed_at: prediction.completed_at,
@@ -192,7 +192,7 @@ class AIService {
 
   // Cancel prediction
   public async cancelPrediction(predictionId: string): Promise<void> {
-    if (!this.isAvailable()) {
+    if (!this.isAvailable() || !this.replicate) {
       throw new Error('AI services are not available');
     }
 
@@ -228,7 +228,7 @@ class AIService {
             model: this.getModelNameFromInput(status.input),
             inputUrl: status.input?.image || 'unknown',
             predictionId: status.id,
-            logs: status.logs,
+            logs: status.logs || [],
           };
         }
         
@@ -240,7 +240,7 @@ class AIService {
             model: this.getModelNameFromInput(status.input),
             inputUrl: status.input?.image || 'unknown',
             predictionId: status.id,
-            logs: status.logs,
+            logs: status.logs || [],
           };
         }
         
@@ -252,7 +252,7 @@ class AIService {
             model: this.getModelNameFromInput(status.input),
             inputUrl: status.input?.image || 'unknown',
             predictionId: status.id,
-            logs: status.logs,
+            logs: status.logs || [],
           };
         }
         
@@ -386,7 +386,7 @@ class AIService {
   }
 
   // Private helper methods
-  private prepareModelInput(request: EnhancementRequest, modelConfig: AIModelConfig): any {
+  private prepareModelInput(request: EnhancementRequest): any {
     const baseInput = {
       image: request.imageUrl,
     };

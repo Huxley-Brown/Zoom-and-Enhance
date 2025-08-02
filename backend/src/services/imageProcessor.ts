@@ -62,7 +62,7 @@ class ImageProcessor {
         size: stats.size,
         hasAlpha: metadata.hasAlpha || false,
         colorSpace: metadata.space || 'unknown',
-        quality: metadata.quality,
+        quality: metadata.quality || undefined,
       };
     } catch (error) {
       throw new Error(`Failed to get image info: ${error instanceof Error ? error.message : 'Unknown error'}`);

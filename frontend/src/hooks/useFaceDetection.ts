@@ -6,7 +6,22 @@ interface UseFaceDetectionOptions {
   autoInitialize?: boolean;
 }
 
-export const useFaceDetection = (options: UseFaceDetectionOptions = {}) => {
+interface UseFaceDetectionReturn {
+  isInitialized: boolean;
+  isLoading: boolean;
+  error: string | null;
+  lastResult: FaceDetectionResult | null;
+  detectFaces: (imageElement: HTMLImageElement) => Promise<FaceDetectionResult>;
+  detectFacesFromFile: (file: File) => Promise<FaceDetectionResult>;
+  detectFacesFromCanvas: (canvas: HTMLCanvasElement) => Promise<FaceDetectionResult>;
+  analyzeFaceContent: (faceResult: FaceDetectionResult, imageWidth: number, imageHeight: number) => any;
+  extractFaceRegions: (imageElement: HTMLImageElement, faceResult: FaceDetectionResult, paddingPercent?: number) => any[];
+  updateConfig: (config: Partial<FaceDetectionConfig>) => void;
+}
+
+export const useFaceDetection = (
+  options: UseFaceDetectionOptions = { autoInitialize: true }
+): UseFaceDetectionReturn => {
   const [isInitialized, setIsInitialized] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -16,42 +31,60 @@ export const useFaceDetection = (options: UseFaceDetectionOptions = {}) => {
 
   // Initialize face detection service
   useEffect(() => {
-    if (options.autoInitialize !== false) {
-      initializeFaceDetection();
+    if (!options.autoInitialize) {
+      console.log('🚫 Face detection auto-initialization disabled');
+      return;
     }
 
+    console.log('🔄 Starting face detection service initialization...');
+
+    const initializeService = async () => {
+      setIsLoading(true);
+      setError(null);
+      setIsInitialized(false);
+
+      try {
+        console.log('🏗️ Creating FaceDetectionService instance...');
+        faceDetectionService.current = new FaceDetectionService(options.config);
+        
+        console.log('⏳ Calling initialize...');
+        await faceDetectionService.current.initialize();
+        
+        console.log('✅ Face detection service initialized successfully!');
+        setIsInitialized(true);
+        setIsLoading(false);
+      } catch (err) {
+        let errorMessage = 'Failed to initialize face detection';
+        
+        if (err instanceof Error) {
+          if (err.message.includes('Module.arguments')) {
+            errorMessage = 'MediaPipe WASM compatibility issue. Try refreshing or use Chrome/Firefox.';
+          } else {
+            errorMessage = err.message;
+          }
+        }
+        
+        console.error('❌ Face detection initialization failed:', errorMessage);
+        console.error('Full error:', err);
+        setError(errorMessage);
+        setIsInitialized(false);
+        setIsLoading(false);
+      }
+    };
+
+    initializeService();
+
     return () => {
+      console.log('🧹 Cleaning up face detection service...');
       if (faceDetectionService.current) {
         faceDetectionService.current.dispose();
       }
     };
-  }, [options.autoInitialize]);
+  }, [options.autoInitialize, options.config]);
 
-  const initializeFaceDetection = useCallback(async () => {
-    if (isInitialized) return;
-
-    setIsLoading(true);
-    setError(null);
-
-    try {
-      faceDetectionService.current = new FaceDetectionService(options.config);
-      await faceDetectionService.current.initialize();
-      setIsInitialized(true);
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to initialize face detection';
-      setError(errorMessage);
-      console.error('Face detection initialization error:', err);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [isInitialized, options.config]);
-
-  const detectFaces = useCallback(async (
-    imageElement: HTMLImageElement | HTMLCanvasElement
-  ): Promise<FaceDetectionResult | null> => {
+  const detectFaces = useCallback(async (imageElement: HTMLImageElement): Promise<FaceDetectionResult> => {
     if (!faceDetectionService.current || !isInitialized) {
-      setError('Face detection not initialized');
-      return null;
+      throw new Error('Face detection service not initialized');
     }
 
     setIsLoading(true);
@@ -64,17 +97,15 @@ export const useFaceDetection = (options: UseFaceDetectionOptions = {}) => {
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Face detection failed';
       setError(errorMessage);
-      console.error('Face detection error:', err);
-      return null;
+      throw err;
     } finally {
       setIsLoading(false);
     }
   }, [isInitialized]);
 
-  const detectFacesFromFile = useCallback(async (file: File): Promise<FaceDetectionResult | null> => {
+  const detectFacesFromFile = useCallback(async (file: File): Promise<FaceDetectionResult> => {
     if (!faceDetectionService.current || !isInitialized) {
-      setError('Face detection not initialized');
-      return null;
+      throw new Error('Face detection service not initialized');
     }
 
     setIsLoading(true);
@@ -87,19 +118,15 @@ export const useFaceDetection = (options: UseFaceDetectionOptions = {}) => {
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Face detection from file failed';
       setError(errorMessage);
-      console.error('Face detection from file error:', err);
-      return null;
+      throw err;
     } finally {
       setIsLoading(false);
     }
   }, [isInitialized]);
 
-  const detectFacesFromCanvas = useCallback(async (
-    canvas: HTMLCanvasElement
-  ): Promise<FaceDetectionResult | null> => {
+  const detectFacesFromCanvas = useCallback(async (canvas: HTMLCanvasElement): Promise<FaceDetectionResult> => {
     if (!faceDetectionService.current || !isInitialized) {
-      setError('Face detection not initialized');
-      return null;
+      throw new Error('Face detection service not initialized');
     }
 
     setIsLoading(true);
@@ -112,8 +139,7 @@ export const useFaceDetection = (options: UseFaceDetectionOptions = {}) => {
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Face detection from canvas failed';
       setError(errorMessage);
-      console.error('Face detection from canvas error:', err);
-      return null;
+      throw err;
     } finally {
       setIsLoading(false);
     }
@@ -125,19 +151,19 @@ export const useFaceDetection = (options: UseFaceDetectionOptions = {}) => {
     imageHeight: number
   ) => {
     if (!faceDetectionService.current) {
-      return null;
+      throw new Error('Face detection service not initialized');
     }
     
     return faceDetectionService.current.analyzeFaceContent(faceResult, imageWidth, imageHeight);
   }, []);
 
   const extractFaceRegions = useCallback((
-    imageElement: HTMLImageElement | HTMLCanvasElement,
+    imageElement: HTMLImageElement,
     faceResult: FaceDetectionResult,
-    paddingPercent?: number
-  ): ImageData[] => {
+    paddingPercent: number = 0.1
+  ) => {
     if (!faceDetectionService.current) {
-      throw new Error('Face detection not initialized');
+      throw new Error('Face detection service not initialized');
     }
     
     return faceDetectionService.current.extractFaceRegions(imageElement, faceResult, paddingPercent);
@@ -149,42 +175,17 @@ export const useFaceDetection = (options: UseFaceDetectionOptions = {}) => {
     }
   }, []);
 
-  const retry = useCallback(() => {
-    setError(null);
-    if (!isInitialized) {
-      initializeFaceDetection();
-    }
-  }, [isInitialized, initializeFaceDetection]);
-
-  const reset = useCallback(() => {
-    setLastResult(null);
-    setError(null);
-  }, []);
-
   return {
-    // State
     isInitialized,
     isLoading,
     error,
     lastResult,
-    
-    // Actions
-    initializeFaceDetection,
     detectFaces,
     detectFacesFromFile,
     detectFacesFromCanvas,
     analyzeFaceContent,
     extractFaceRegions,
     updateConfig,
-    retry,
-    reset,
-    
-    // Utilities
-    isReady: isInitialized && !isLoading && !error,
-    hasError: !!error,
-    hasResult: !!lastResult,
-    faceCount: lastResult?.faces.length || 0,
-    facesDetected: lastResult?.facesDetected || false,
   };
 };
 
