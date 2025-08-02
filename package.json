@@ -1,0 +1,91 @@
+{
+  "name": "zoom-enhance-monorepo",
+  "version": "0.1.0",
+  "description": "AI-powered image enhancement application with intelligent face detection and hybrid processing",
+  "private": true,
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
+  "scripts": {
+    "install:all": "npm install && npm run install:frontend && npm run install:backend",
+    "install:frontend": "cd frontend && npm install",
+    "install:backend": "cd backend && npm install",
+    "dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "dev:frontend": "cd frontend && npm start",
+    "dev:backend": "cd backend && npm run dev",
+    "build": "npm run build:frontend && npm run build:backend",
+    "build:frontend": "cd frontend && npm run build",
+    "build:backend": "cd backend && npm run build",
+    "test": "npm run test:frontend && npm run test:backend",
+    "test:frontend": "cd frontend && npm test -- --watchAll=false",
+    "test:backend": "cd backend && npm test",
+    "test:watch": "concurrently \"npm run test:frontend:watch\" \"npm run test:backend:watch\"",
+    "test:frontend:watch": "cd frontend && npm test",
+    "test:backend:watch": "cd backend && npm run test:watch",
+    "lint": "npm run lint:frontend && npm run lint:backend",
+    "lint:frontend": "cd frontend && npm run lint",
+    "lint:backend": "cd backend && npm run lint",
+    "lint:fix": "npm run lint:frontend:fix && npm run lint:backend:fix",
+    "lint:frontend:fix": "cd frontend && npm run lint:fix",
+    "lint:backend:fix": "cd backend && npm run lint:fix",
+    "type-check": "npm run type-check:frontend && npm run type-check:backend",
+    "type-check:frontend": "cd frontend && npm run type-check",
+    "type-check:backend": "cd backend && npm run type-check",
+    "clean": "npm run clean:frontend && npm run clean:backend",
+    "clean:frontend": "cd frontend && rm -rf build node_modules",
+    "clean:backend": "cd backend && rm -rf dist node_modules uploads",
+    "setup": "npm run install:all && npm run setup:env",
+    "setup:env": "cp backend/.env.example backend/.env && cp frontend/.env.example frontend/.env",
+    "start": "npm run build && concurrently \"npm run start:backend\" \"npm run serve:frontend\"",
+    "start:backend": "cd backend && npm start",
+    "serve:frontend": "cd frontend && npx serve -s build -l 3000",
+    "docker:build": "docker-compose build",
+    "docker:up": "docker-compose up",
+    "docker:down": "docker-compose down"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2",
+    "husky": "^8.0.3",
+    "lint-staged": "^15.2.0"
+  },
+  "husky": {
+    "hooks": {
+      "pre-commit": "lint-staged"
+    }
+  },
+  "lint-staged": {
+    "frontend/src/**/*.{ts,tsx}": [
+      "cd frontend && npm run lint:fix",
+      "git add"
+    ],
+    "backend/src/**/*.{ts}": [
+      "cd backend && npm run lint:fix",
+      "git add"
+    ],
+    "*.{js,ts,tsx,json,css,md}": [
+      "prettier --write",
+      "git add"
+    ]
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "npm": ">=8.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/your-username/zoom-enhance.git"
+  },
+  "keywords": [
+    "image-enhancement",
+    "ai",
+    "real-esrgan",
+    "codeformer",
+    "face-detection",
+    "react",
+    "typescript",
+    "express"
+  ],
+  "author": "Your Name",
+  "license": "MIT"
+} 

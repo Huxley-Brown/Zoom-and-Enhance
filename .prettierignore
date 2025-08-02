@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+
+# Production builds
+build/
+dist/
+
+# Uploads and temporary files
+uploads/
+temp/
+
+# Configuration files
+.env*
+
+# Generated files
+*.min.js
+*.min.css
+
+# Documentation
+docs/build/
+
+# Git
+.git/
+
+# IDE
+.vscode/
+.idea/
+
+# Logs
+*.log 
