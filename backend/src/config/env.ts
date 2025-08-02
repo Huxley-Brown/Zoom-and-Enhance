@@ -18,8 +18,8 @@ interface EnvConfig {
 
   // AI Service Configuration
   REPLICATE_API_KEY: string;
-  STABILITY_API_KEY?: string;
-  OPENAI_API_KEY?: string;
+  STABILITY_API_KEY: string | undefined;
+  OPENAI_API_KEY: string | undefined;
   DEFAULT_AI_PROVIDER: string;
 
   // Performance Settings
@@ -28,7 +28,7 @@ interface EnvConfig {
   CLEANUP_INTERVAL: number;
 
   // Security Settings
-  JWT_SECRET?: string;
+  JWT_SECRET: string | undefined;
   RATE_LIMIT_WINDOW_MS: number;
   RATE_LIMIT_MAX_REQUESTS: number;
 
@@ -66,8 +66,8 @@ function validateEnv(): EnvConfig {
 
     // AI Service Configuration
     REPLICATE_API_KEY: process.env.REPLICATE_API_KEY!,
-    STABILITY_API_KEY: process.env.STABILITY_API_KEY,
-    OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+    STABILITY_API_KEY: process.env.STABILITY_API_KEY || undefined,
+    OPENAI_API_KEY: process.env.OPENAI_API_KEY || undefined,
     DEFAULT_AI_PROVIDER: process.env.DEFAULT_AI_PROVIDER || 'replicate',
 
     // Performance Settings
@@ -76,7 +76,7 @@ function validateEnv(): EnvConfig {
     CLEANUP_INTERVAL: parseInt(process.env.CLEANUP_INTERVAL || '3600000', 10),
 
     // Security Settings
-    JWT_SECRET: process.env.JWT_SECRET,
+    JWT_SECRET: process.env.JWT_SECRET || undefined,
     RATE_LIMIT_WINDOW_MS: parseInt(process.env.RATE_LIMIT_WINDOW_MS || '60000', 10),
     RATE_LIMIT_MAX_REQUESTS: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '100', 10),
 
