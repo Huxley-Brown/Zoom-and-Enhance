@@ -1,5 +1,5 @@
 import { Router, Request, Response, NextFunction } from 'express';
-import path from 'path';
+// import path from 'path'; // Currently unused
 import fs from 'fs';
 import { fileManager } from '../utils/fileManager';
 import { imageProcessor } from '../services/imageProcessor';
@@ -89,7 +89,7 @@ router.get('/:fileId',
       });
 
     } catch (error) {
-      next(error);
+      return next(error);
     }
   }
 );
@@ -212,7 +212,7 @@ router.get('/:fileId/thumbnail',
       });
 
     } catch (error) {
-      next(error);
+      return next(error);
     }
   }
 );
@@ -286,7 +286,7 @@ router.get('/:fileId/download',
       });
 
     } catch (error) {
-      next(error);
+      return next(error);
     }
   }
 );
@@ -349,7 +349,7 @@ router.get('/:fileId/metadata',
       });
 
     } catch (error) {
-      next(error);
+      return next(error);
     }
   }
 );

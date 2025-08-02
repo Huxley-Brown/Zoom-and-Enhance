@@ -42,7 +42,7 @@ export interface SessionInfo {
 
 class FileManager {
   private metadataCache = new Map<string, FileMetadata>();
-  private sessionCache = new Map<string, SessionInfo>();
+  // private sessionCache = new Map<string, SessionInfo>(); // Reserved for future use
 
   constructor() {
     this.initializeDirectories();
@@ -382,7 +382,7 @@ class FileManager {
     return path.join(paths.UPLOAD_DIR, `${fileId}.metadata.json`);
   }
 
-  private async updateSessionInfo(sessionId: string, file: FileMetadata): Promise<void> {
+  private async updateSessionInfo(_sessionId: string, _file: FileMetadata): Promise<void> {
     // This could be expanded to maintain session-level metadata
     // For now, we rely on directory structure and file metadata
   }

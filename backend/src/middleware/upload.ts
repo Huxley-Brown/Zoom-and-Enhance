@@ -15,7 +15,7 @@ const MAX_FILES = 5; // Maximum files per upload
 
 // Storage configuration
 const storage = multer.diskStorage({
-  destination: (req: Request, file: Express.Multer.File, cb) => {
+  destination: (req: Request, _file: Express.Multer.File, cb) => {
     const sessionId = req.session?.id || 'default';
     const uploadPath = path.join(paths.UPLOAD_DIR, sessionId);
     
@@ -27,7 +27,7 @@ const storage = multer.diskStorage({
     cb(null, uploadPath);
   },
   
-  filename: (req: Request, file: Express.Multer.File, cb) => {
+  filename: (_req: Request, file: Express.Multer.File, cb) => {
     // Generate unique filename
     const timestamp = Date.now();
     const randomString = Math.random().toString(36).substring(2, 8);
@@ -43,7 +43,7 @@ const storage = multer.diskStorage({
 });
 
 // File filter function
-const fileFilter = (req: Request, file: Express.Multer.File, cb: multer.FileFilterCallback) => {
+const fileFilter = (_req: Request, file: Express.Multer.File, cb: multer.FileFilterCallback) => {
   console.log('File filter check:', {
     fieldname: file.fieldname,
     originalname: file.originalname,

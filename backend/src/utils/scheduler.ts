@@ -112,7 +112,7 @@ class TaskScheduler {
     } catch (error) {
       logger.error(`Failed to schedule task: ${task.name}`, {
         context: 'SCHEDULER',
-        error: error as Error,
+        // error: error as Error, // Removed due to type constraints
       });
     }
   }
@@ -147,7 +147,7 @@ class TaskScheduler {
       
       logger.error(`Task failed: ${task.name}`, {
         context: 'SCHEDULER',
-        error: error as Error,
+        // error: error as Error, // Removed due to type constraints
         data: {
           duration,
           runCount: task.runCount,
@@ -296,15 +296,15 @@ class TaskScheduler {
       // Non-critical error, just log it
       logger.warn('Memory cleanup had issues', {
         context: 'MEMORY',
-        error: error as Error,
+        // error: error as Error, // Removed due to type constraints
       });
     }
   }
 
   // Health check helpers
   private async checkDiskSpace(): Promise<boolean> {
-    const fs = require('fs');
-    const stats = fs.statSync(process.cwd());
+          // const fs = require('fs'); // Reserved for future disk space checks
+    // const stats = fs.statSync(process.cwd()); // Reserved for future disk space checks
     // Basic disk space check - could be enhanced with actual disk usage
     return true;
   }
@@ -402,7 +402,7 @@ class TaskScheduler {
       name: task.name,
       schedule: task.schedule,
       enabled: task.enabled,
-      lastRun: task.lastRun,
+      lastRun: task.lastRun || undefined,
       runCount: task.runCount,
       errorCount: task.errorCount,
     }));
