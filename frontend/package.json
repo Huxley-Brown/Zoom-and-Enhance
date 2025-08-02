@@ -5,6 +5,7 @@
   "description": "Frontend for the Zoom and Enhance AI image enhancement application",
   "scripts": {
     "start": "react-scripts start",
+    "start:auto-port": "node scripts/start-with-port-detection.js",
     "build": "react-scripts build",
     "test": "react-scripts test",
     "eject": "react-scripts eject",
@@ -32,6 +33,9 @@
     "web-vitals": "^2.1.4"
   },
   "devDependencies": {
+    "@tailwindcss/aspect-ratio": "^0.4.2",
+    "@tailwindcss/forms": "^0.5.10",
+    "@tailwindcss/typography": "^0.5.16",
     "@testing-library/jest-dom": "^5.17.0",
     "@testing-library/react": "^13.4.0",
     "@testing-library/user-event": "^13.5.0",
