@@ -142,6 +142,26 @@ project-root/
 - [ ] Phase 4: Enhancement and optimization
 - [ ] Phase 5: Testing and quality assurance
 
+## 🧰 Docker
+
+Run dev stack:
+
+```bash
+./scripts/docker-build.sh start:dev
+```
+
+### Backup & Restore
+
+Quick commands (containers must be running):
+
+```bash
+# Create timestamped DB + uploads backup into ./backups
+./scripts/backup.sh
+
+# Restore from specific files
+./scripts/restore.sh backups/db_YYYYMMDD_HHMMSS.sql.gz backups/uploads_YYYYMMDD_HHMMSS.tar.gz
+```
+
 ## 🔒 Security & Privacy
 
 - **Localhost Only**: All data processing remains on your machine

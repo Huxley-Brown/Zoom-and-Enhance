@@ -1,4 +1,5 @@
 import Replicate from 'replicate';
+import fs from 'fs';
 import { env } from '../config/env';
 
 export interface AIModelConfig {
@@ -13,7 +14,9 @@ export interface AIModelConfig {
 }
 
 export interface EnhancementRequest {
-  imageUrl: string;
+  imageUrl?: string;
+  imageFilePath?: string; // local file path to read and send as Buffer
+  imageBuffer?: Buffer;   // direct Buffer (preferred)
   model: string;
   options?: {
     scale?: number;
@@ -55,6 +58,7 @@ export interface PredictionStatus {
 class AIService {
   private replicate: Replicate | null = null;
   private models: Map<string, AIModelConfig> = new Map();
+  // files API not required when using Buffer input
 
   constructor() {
     if (!env.REPLICATE_API_KEY) {
@@ -136,7 +140,22 @@ class AIService {
     try {
       console.log(`Starting ${request.model} enhancement for: ${request.imageUrl}`);
       
-      const input = this.prepareModelInput(request);
+      // Determine image input. Prefer Buffer read from local path; fall back to provided URL.
+      let imageBuffer: Buffer | undefined = request.imageBuffer;
+      if (!imageBuffer && request.imageFilePath) {
+        try {
+          imageBuffer = await fs.promises.readFile(request.imageFilePath);
+        } catch (readErr) {
+          console.error('Failed to read image file for enhancement:', readErr);
+          // proceed with URL if available
+        }
+      }
+
+      if (!imageBuffer && !request.imageUrl) {
+        throw new Error('No image provided for enhancement');
+      }
+
+      const input = this.prepareModelInput({ ...request, imageBuffer });
       
       const prediction = await this.replicate.predictions.create({
         version: modelConfig.version,
@@ -388,7 +407,7 @@ class AIService {
   // Private helper methods
   private prepareModelInput(request: EnhancementRequest): any {
     const baseInput = {
-      image: request.imageUrl,
+      image: (request as any).imageBuffer ?? request.imageUrl,
     };
 
     // Model-specific input preparation
@@ -428,6 +447,7 @@ class AIService {
     if (input?.version !== undefined) return 'gfpgan';
     return 'unknown';
   }
+
 }
 
 // Create singleton instance

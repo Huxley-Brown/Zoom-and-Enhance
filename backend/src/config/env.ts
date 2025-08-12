@@ -55,15 +55,83 @@ function validateEnv(): EnvConfig {
   return config;
 }
 
-export const env = validateEnv();
+export const env = {
+  // Server Configuration
+  NODE_ENV: process.env.NODE_ENV || 'development',
+  PORT: parseInt(process.env.PORT || '3001'),
+  
+  // CORS Configuration
+  CORS_ORIGIN: process.env.CORS_ORIGIN || 'http://localhost:3000',
+  
+  // File Upload Configuration
+  UPLOAD_MAX_SIZE: parseInt(process.env.UPLOAD_MAX_SIZE || '10485760'), // 10MB
+  UPLOAD_MAX_FILES: parseInt(process.env.UPLOAD_MAX_FILES || '10'),
+  UPLOAD_DIRECTORY: process.env.UPLOAD_DIRECTORY || './uploads',
+  UPLOAD_DIR: process.env.UPLOAD_DIRECTORY || './uploads',
+  PROCESSED_DIR: process.env.PROCESSED_DIR || './uploads/processed',
+  TEMP_DIR: process.env.TEMP_DIR || './uploads/temp',
+  
+  // Session Configuration
+  SESSION_CLEANUP_INTERVAL: parseInt(process.env.SESSION_CLEANUP_INTERVAL || '21600000'), // 6 hours
+  FILE_RETENTION_HOURS: parseInt(process.env.FILE_RETENTION_HOURS || '24'),
+  
+  // Logging Configuration
+  LOG_LEVEL: process.env.LOG_LEVEL || 'info',
+  LOG_DIRECTORY: process.env.LOG_DIRECTORY || './logs',
+  
+  // AI Services Configuration
+  REPLICATE_API_KEY: process.env.REPLICATE_API_KEY,
+  
+  // Database Configuration
+  DB_HOST: process.env.DB_HOST || 'localhost',
+  DB_PORT: process.env.DB_PORT || '5432',
+  DB_NAME: process.env.DB_NAME || 'zoom_enhance',
+  DB_USER: process.env.DB_USER || 'zoom_enhance_user',
+  DB_PASSWORD: process.env.DB_PASSWORD || 'zoom_enhance_password',
+  DB_SSL: process.env.DB_SSL === 'true',
+  DB_POOL_MAX: process.env.DB_POOL_MAX || '10',
+  DB_POOL_MIN: process.env.DB_POOL_MIN || '2',
+  DB_POOL_ACQUIRE: process.env.DB_POOL_ACQUIRE || '30000',
+  DB_POOL_IDLE: process.env.DB_POOL_IDLE || '10000',
+  
+  // Authentication Configuration (for future use)
+  JWT_SECRET: process.env.JWT_SECRET || 'your-jwt-secret-change-in-production',
+  JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '7d',
+  
+  // Security Configuration
+  BCRYPT_ROUNDS: parseInt(process.env.BCRYPT_ROUNDS || '12'),
+  
+  // Email Configuration (for future use)
+  EMAIL_FROM: process.env.EMAIL_FROM || 'noreply@zoom-enhance.com',
+  SMTP_HOST: process.env.SMTP_HOST,
+  SMTP_PORT: parseInt(process.env.SMTP_PORT || '587'),
+  SMTP_USER: process.env.SMTP_USER,
+  SMTP_PASSWORD: process.env.SMTP_PASSWORD,
+  
+  // External Storage Configuration (for future use)
+  AWS_REGION: process.env.AWS_REGION || 'us-east-1',
+  AWS_ACCESS_KEY_ID: process.env.AWS_ACCESS_KEY_ID,
+  AWS_SECRET_ACCESS_KEY: process.env.AWS_SECRET_ACCESS_KEY,
+  AWS_S3_BUCKET: process.env.AWS_S3_BUCKET,
+  
+  // Rate Limiting (for future use)
+  RATE_LIMIT_WINDOW_MS: parseInt(process.env.RATE_LIMIT_WINDOW_MS || '900000'), // 15 minutes
+  RATE_LIMIT_MAX_REQUESTS: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '100'),
+  
+  // Feature Flags
+  ENABLE_USER_REGISTRATION: process.env.ENABLE_USER_REGISTRATION !== 'false',
+  ENABLE_GUEST_SESSIONS: process.env.ENABLE_GUEST_SESSIONS !== 'false',
+  ENABLE_FILE_CLEANUP: process.env.ENABLE_FILE_CLEANUP !== 'false',
+  ENABLE_DATABASE_LOGGING: process.env.ENABLE_DATABASE_LOGGING === 'true',
+};
 
 export const paths = {
-  UPLOAD_DIR: env.UPLOAD_DIR,
+  UPLOAD_DIR: env.UPLOAD_DIRECTORY,
   PROCESSED_DIR: env.PROCESSED_DIR,
   TEMP_DIR: env.TEMP_DIR,
-  uploads: env.UPLOAD_DIR,
+  uploads: env.UPLOAD_DIRECTORY,
   temp: env.TEMP_DIR,
-  sessions: path.join(env.UPLOAD_DIR, 'sessions'),
+  sessions: path.join(env.UPLOAD_DIRECTORY, 'sessions'),
   logs: path.join(process.cwd(), 'logs'),
 };
 

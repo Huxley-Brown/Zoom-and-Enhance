@@ -20,6 +20,9 @@ export interface UploadProgressCallback {
 
 class ApiClient {
   private client: AxiosInstance;
+  private metadataCache: Map<string, { expiresAt: number; response: ApiResponse<any> }> = new Map();
+  private metadataInFlight: Map<string, Promise<ApiResponse<any>>> = new Map();
+  private readonly METADATA_TTL_MS = 5000; // 5s cache
 
   constructor() {
     this.client = axios.create({
@@ -247,6 +250,164 @@ class ApiClient {
   // Cancel request (returns cancel token)
   public getCancelToken() {
     return axios.CancelToken.source();
+  }
+
+  // === BACKEND API METHODS ===
+
+  // File Upload APIs
+  public async uploadSingleFile(file: File, onProgress?: UploadProgressCallback): Promise<ApiResponse<any>> {
+    return this.uploadFile('/upload/file', file, 'file', undefined, onProgress);
+  }
+
+  public async uploadMultipleFiles(files: File[], onProgress?: UploadProgressCallback): Promise<ApiResponse<any>> {
+    const formData = new FormData();
+    files.forEach(file => {
+      formData.append('files', file);
+    });
+
+    return this.request({
+      method: 'POST',
+      url: '/upload/files',
+      data: formData,
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+      onUploadProgress: onProgress as any,
+    });
+  }
+
+  // File Management APIs
+  public async getFile(fileId: string): Promise<string> {
+    // Returns the file URL directly for use in img src
+    return `${this.client.defaults.baseURL}/files/${fileId}`;
+  }
+
+  public async getFileThumbnail(fileId: string, size: number = 300): Promise<string> {
+    return `${this.client.defaults.baseURL}/files/${fileId}/thumbnail?size=${size}`;
+  }
+
+  public async getFileMetadata(fileId: string): Promise<ApiResponse<any>> {
+    // Serve from cache if fresh
+    const cached = this.metadataCache.get(fileId);
+    const now = Date.now();
+    if (cached && cached.expiresAt > now) {
+      return Promise.resolve(cached.response);
+    }
+
+    // Deduplicate in-flight requests
+    const inFlight = this.metadataInFlight.get(fileId);
+    if (inFlight) {
+      return inFlight;
+    }
+
+    const requestPromise = this.get(`/files/${fileId}/metadata`).then((resp) => {
+      // Cache successful responses briefly
+      this.metadataCache.set(fileId, { expiresAt: Date.now() + this.METADATA_TTL_MS, response: resp });
+      this.metadataInFlight.delete(fileId);
+      return resp;
+    }).catch((err) => {
+      this.metadataInFlight.delete(fileId);
+      throw err;
+    });
+
+    this.metadataInFlight.set(fileId, requestPromise);
+    return requestPromise;
+  }
+
+  public async downloadFileById(fileId: string, filename?: string): Promise<void> {
+    return this.downloadFile(`/files/${fileId}/download`, filename);
+  }
+
+  public async deleteFile(fileId: string): Promise<ApiResponse<any>> {
+    return this.delete(`/files/${fileId}`);
+  }
+
+  // AI Enhancement APIs
+  public async getAvailableModels(): Promise<ApiResponse<any>> {
+    return this.get('/enhance/models');
+  }
+
+  public async startEnhancement(params: {
+    imageId: string;
+    enhancementType: 'super-resolution' | 'face-enhancement' | 'hybrid';
+    model?: string;
+    options?: {
+      scale?: number;
+      fidelity?: number;
+      quality?: 'low' | 'medium' | 'high';
+    };
+    faceBoxes?: Array<{ x: number; y: number; width: number; height: number }>;
+  }): Promise<ApiResponse<any>> {
+    return this.post('/enhance/enhance', params);
+  }
+
+  public async getEnhancementStatus(jobId: string, imageId?: string): Promise<ApiResponse<any>> {
+    const params = imageId ? { imageId } : undefined;
+    return this.get(`/enhance/${jobId}/status`, params);
+  }
+
+  public async cancelEnhancement(jobId: string): Promise<ApiResponse<any>> {
+    return this.delete(`/enhance/${jobId}/cancel`);
+  }
+
+  public async cropImage(params: {
+    imageId: string;
+    selection: {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    };
+  }): Promise<ApiResponse<any>> {
+    return this.post('/enhance/crop', params);
+  }
+
+  public async batchEnhancement(params: {
+    imageIds: string[];
+    enhancementType: 'super-resolution' | 'face-enhancement' | 'hybrid';
+    options?: {
+      scale?: number;
+      fidelity?: number;
+      quality?: 'low' | 'medium' | 'high';
+    };
+  }): Promise<ApiResponse<any>> {
+    return this.post('/enhance/batch', params);
+  }
+
+  // Health Check (already exists but moved here for organization)
+  public async getSystemHealth(): Promise<ApiResponse<any>> {
+    return this.get('/health');
+  }
+
+  // Utility method for polling enhancement status
+  public async pollEnhancementStatus(
+    jobId: string,
+    onProgress?: (status: any) => void,
+    timeout: number = 300000, // 5 minutes
+    interval: number = 2000 // 2 seconds
+  ): Promise<any> {
+    const startTime = Date.now();
+    
+    while (Date.now() - startTime < timeout) {
+      const response = await this.getEnhancementStatus(jobId);
+      
+      if (!response.success) {
+        throw new Error(response.error?.message || 'Failed to get status');
+      }
+
+      const status = response.data;
+      onProgress?.(status);
+
+      // Check if job is complete
+      if (status.status === 'completed' || status.status === 'failed' || status.status === 'cancelled') {
+        return status;
+      }
+
+      // Wait before next poll
+      await new Promise(resolve => setTimeout(resolve, interval));
+    }
+
+    throw new Error('Enhancement job timed out');
   }
 }
 

@@ -1,0 +1,111 @@
+version: '3.8'
+
+services:
+  # Backend API service
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: zoom-enhance-backend
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      - NODE_ENV=production
+      - PORT=3001
+      - CORS_ORIGIN=http://localhost
+      - LOG_LEVEL=info
+      - UPLOAD_MAX_SIZE=10485760
+      - UPLOAD_MAX_FILES=10
+      - SESSION_CLEANUP_INTERVAL=21600000
+      - FILE_RETENTION_HOURS=24
+      - REPLICATE_API_KEY=${REPLICATE_API_KEY}
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_NAME=${DB_NAME:-zoom_enhance}
+      - DB_USER=${DB_USER:-zoom_enhance_user}
+      - DB_PASSWORD=${DB_PASSWORD:-zoom_enhance_password}
+      - DB_POOL_MAX=10
+      - DB_POOL_MIN=2
+    volumes:
+      - backend_uploads:/app/uploads
+      - backend_logs:/app/logs
+    networks:
+      - zoom-enhance-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3001/health', (res) => process.exit(res.statusCode === 200 ? 0 : 1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Frontend React service
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: zoom-enhance-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - zoom-enhance-network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:80/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: zoom-enhance-postgres
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=${DB_NAME:-zoom_enhance}
+      - POSTGRES_USER=${DB_USER:-zoom_enhance_user}
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-zoom_enhance_password}
+      - POSTGRES_INITDB_ARGS=--encoding=UTF-8 --lc-collate=C --lc-ctype=C
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backend/migrations:/docker-entrypoint-initdb.d/migrations:ro
+    networks:
+      - zoom-enhance-network
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-zoom_enhance_user} -d ${DB_NAME:-zoom_enhance}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # Optional: Redis for session storage (future enhancement)
+  # redis:
+  #   image: redis:alpine
+  #   container_name: zoom-enhance-redis
+  #   restart: unless-stopped
+  #   volumes:
+  #     - redis_data:/data
+  #   networks:
+  #     - zoom-enhance-network
+
+networks:
+  zoom-enhance-network:
+    driver: bridge
+    name: zoom-enhance-network
+
+volumes:
+  backend_uploads:
+    name: zoom-enhance-uploads
+  backend_logs:
+    name: zoom-enhance-logs
+  postgres_data:
+    name: zoom-enhance-postgres
+  # redis_data:
+  #   name: zoom-enhance-redis 

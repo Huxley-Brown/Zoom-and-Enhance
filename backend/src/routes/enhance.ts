@@ -71,6 +71,29 @@ router.post('/crop',
         }
       );
 
+      // Create metadata entry for the cropped image so it can be referenced later
+      try {
+        await fileManager.saveFileMetadata({
+          id: croppedId,
+          filename: path.basename(outputPath),
+          originalName: path.basename(outputPath),
+          mimetype: `image/${cropResult.format || 'png'}`,
+          size: cropResult.size,
+          path: outputPath,
+          sessionId: metadata.sessionId,
+          uploadedAt: new Date(),
+          lastAccessed: new Date(),
+          isProcessed: false,
+          processingResults: [],
+        } as any);
+      } catch (e) {
+        requestLogger.error('Failed to save metadata for cropped image', {
+          context: 'CROP',
+          error: e as Error,
+          data: { croppedId, outputPath }
+        });
+      }
+
       // Add processing result to file metadata
       const resultId = await fileManager.addProcessingResult(imageId, {
         type: 'crop',
@@ -140,7 +163,7 @@ router.post('/enhance',
     const requestLogger = logger.createRequestLogger(req.session?.id || 'unknown');
     
     try {
-      const { imageId, enhancementType, model, options = {} } = req.body;
+      const { imageId, enhancementType, model, options = {}, faceBoxes } = req.body;
       
       requestLogger.info('Starting AI enhancement', {
         context: 'AI_ENHANCE',
@@ -190,15 +213,100 @@ router.post('/enhance',
         parameters: { enhancementType, model, options },
       });
 
-      // Generate image URL for AI service
+      // Provide local file path for direct upload to provider (do not rely on localhost URL)
       const imageUrl = `${req.protocol}://${req.get('host')}/api/files/${imageId}`;
 
-      // Start AI enhancement
+      // If faceBoxes present and enhancementType is 'hybrid' or model is not explicitly set, perform hybrid pipeline
+      const isHybrid = (enhancementType === 'hybrid' || !model) && Array.isArray(faceBoxes) && faceBoxes.length > 0;
+
+      if (isHybrid) {
+        // 1) Upscale full image with Real-ESRGAN
+        const bgPrediction = await aiService.startEnhancement({
+          imageFilePath: metadata.path,
+          model: 'real-esrgan',
+          options: { scale: options.scale || 2 },
+        });
+
+        const bgResult = await aiService.pollPredictionUntilComplete(bgPrediction.id);
+        if (!bgResult.success || !bgResult.outputUrl) {
+          throw new Error(bgResult.error || 'Background enhancement failed');
+        }
+
+        // 2) Enhance faces with CodeFormer and composite
+        // Download background
+        const fetch = (await import('node-fetch')).default as any;
+        const bgResp = await fetch(bgResult.outputUrl);
+        const bgBuffer = Buffer.from(await bgResp.arrayBuffer());
+
+        const sharp = (await import('sharp')).default;
+        let compositeLayers: { input: Buffer; left: number; top: number }[] = [];
+
+        for (const box of faceBoxes as Array<{ x: number; y: number; width: number; height: number }>) {
+          // Crop original face region
+          const faceBuffer = await sharp(metadata.path)
+            .extract({ left: Math.round(box.x), top: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height) })
+            .toBuffer();
+
+          // Enhance face region via CodeFormer
+          const faceFileMeta = await fileManager.createFileFromBuffer(faceBuffer, 'face.png', 'image/png', metadata.sessionId);
+          const facePred = await aiService.startEnhancement({ imageFilePath: faceFileMeta.path, model: 'codeformer', options: { codeformer_fidelity: options.fidelity || 0.7, background_enhance: true } });
+          const faceOut = await aiService.pollPredictionUntilComplete(facePred.id);
+          if (!faceOut.success || !faceOut.outputUrl) continue;
+          const faceResp = await fetch(faceOut.outputUrl);
+          const faceEnhancedBuffer = Buffer.from(await faceResp.arrayBuffer());
+
+          // Scale placement for background scale factor
+          const scale = options.scale || 2;
+          const left = Math.round(box.x * scale);
+          const top = Math.round(box.y * scale);
+          const width = Math.round(box.width * scale);
+          const height = Math.round(box.height * scale);
+          // Resize enhanced face to scaled box size
+          const resizedFace = await sharp(faceEnhancedBuffer).resize(width, height, { fit: 'cover' }).toBuffer();
+          compositeLayers.push({ input: resizedFace, left, top });
+        }
+
+        if (compositeLayers.length === 0) {
+          throw new Error('No face layers produced');
+        }
+
+        // Composite on upscaled background
+        const finalBuffer = await (await import('sharp')).default(bgBuffer).composite(compositeLayers).png().toBuffer();
+        const finalMeta = await fileManager.createFileFromBuffer(finalBuffer, 'hybrid.png', 'image/png', metadata.sessionId);
+
+        // Update processing result as completed
+        await fileManager.updateProcessingResult(imageId, resultId, {
+          status: 'completed',
+          resultPath: `/api/files/${finalMeta.id}`,
+          processingTime: Date.now() - startTime,
+          parameters: { ...options, faceBoxes, predictionId: bgPrediction.id },
+        });
+
+        res.status(202).json({
+          success: true,
+          data: {
+            jobId: resultId,
+            predictionId: bgPrediction.id,
+            imageId,
+            enhancementType: 'hybrid',
+            model: 'hybrid',
+            status: 'completed',
+            resultUrl: `/api/files/${finalMeta.id}`,
+          },
+          meta: { processingTime: Date.now() - startTime, sessionId: req.session?.id },
+        });
+        return;
+      }
+
+      // Start AI enhancement (non-hybrid)
       let prediction;
       
       if (model) {
+        const fsPromises = await import('fs/promises');
         // Use specific model
         prediction = await aiService.startEnhancement({
+          imageFilePath: metadata.path,
+          imageBuffer: await fsPromises.readFile(metadata.path),
           imageUrl,
           model,
           options,
@@ -206,7 +314,10 @@ router.post('/enhance',
       } else {
         // Use automatic model selection - for now, just start with the enhancement type
         const modelName = enhancementType === 'face-enhancement' ? 'codeformer' : 'real-esrgan';
+        const fsPromises = await import('fs/promises');
         prediction = await aiService.startEnhancement({
+          imageFilePath: metadata.path,
+          imageBuffer: await fsPromises.readFile(metadata.path),
           imageUrl,
           model: modelName,
           options,
@@ -276,15 +387,80 @@ router.get('/:jobId/status',
   async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const { jobId } = req.params;
-      
-      // For now, return a simple status response
-      // This would need to be properly implemented with job tracking
+      const { imageId } = req.query as { imageId?: string };
+
+      if (!imageId) {
+        res.status(400).json({
+          error: {
+            code: 'IMAGE_ID_REQUIRED',
+            message: 'imageId query parameter is required for status lookups',
+          },
+        });
+        return;
+      }
+
+      const metadata = await fileManager.loadFileMetadata(imageId);
+      if (!metadata || !metadata.processingResults) {
+        res.status(404).json({
+          error: {
+            code: 'JOB_NOT_FOUND',
+            message: 'No processing results found for this image',
+          },
+        });
+        return;
+      }
+
+      const result = metadata.processingResults.find(r => r.id === jobId);
+      if (!result) {
+        res.status(404).json({
+          error: {
+            code: 'JOB_NOT_FOUND',
+            message: 'Enhancement job not found',
+          },
+        });
+        return;
+      }
+
+      const predictionId = result.parameters?.predictionId as string | undefined;
+      if (!predictionId) {
+        res.status(404).json({
+          error: {
+            code: 'PREDICTION_NOT_FOUND',
+            message: 'Prediction ID not found for this job',
+          },
+        });
+        return;
+      }
+
+      // Query Replicate prediction status
+      const status = await aiService.getPredictionStatus(predictionId);
+
+      // Update stored result status when terminal
+      if (status.status === 'succeeded') {
+        await fileManager.updateProcessingResult(imageId, jobId, {
+          status: 'completed',
+          resultPath: Array.isArray(status.output) ? status.output[0] : (status.output as any),
+        });
+      } else if (status.status === 'failed' || status.status === 'canceled') {
+        await fileManager.updateProcessingResult(imageId, jobId, {
+          status: status.status === 'failed' ? 'failed' : 'failed',
+          error: status.error || 'Prediction not completed',
+        });
+      } else {
+        await fileManager.updateProcessingResult(imageId, jobId, {
+          status: 'processing',
+        });
+      }
+
       res.json({
         success: true,
         data: {
           jobId,
-          status: 'processing',
-          message: 'Status tracking not yet implemented',
+          imageId,
+          status: status.status === 'succeeded' ? 'completed' : status.status,
+          resultUrl: Array.isArray(status.output) ? status.output?.[0] : (status.output as any),
+          error: status.error,
+          logs: status.logs,
         },
       });
 

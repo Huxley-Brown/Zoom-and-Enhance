@@ -799,21 +799,40 @@ export class FabricCanvasManager {
   public getSelectionRelativeToImage(): SelectionArea | null {
     if (!this.canvas || !this.currentSelection) return null;
 
-    // Get image bounds
+    // Get image object
     const objects = this.canvas.getObjects();
     const image = objects.find(obj => obj.type === 'image') as fabric.Image;
-    
     if (!image) return null;
 
-    const imageBounds = image.getBoundingRect();
-    const selectionBounds = this.currentSelection.getBoundingRect();
+    // Invert viewport transform to remove zoom/pan effects
+    const vpt = this.canvas.viewportTransform || fabric.iMatrix;
+    const invertedVpt = fabric.util.invertTransform(vpt);
 
-    // Calculate relative position within the image
+    // Selection bounds (screen space) → canvas logical space (no viewport)
+    const sel = this.currentSelection.getBoundingRect();
+    const selTL = fabric.util.transformPoint(new fabric.Point(sel.left, sel.top), invertedVpt);
+    const selBR = fabric.util.transformPoint(new fabric.Point(sel.left + sel.width, sel.top + sel.height), invertedVpt);
+
+    // Image bounds (screen space) → canvas logical space
+    const img = image.getBoundingRect();
+    const imgTL = fabric.util.transformPoint(new fabric.Point(img.left, img.top), invertedVpt);
+
+    // Compute pixels-per-canvas ratio from scaled image size
+    const scaledWidth = image.getScaledWidth();
+    const scaledHeight = image.getScaledHeight();
+    const pixelsPerCanvasX = (image.width || 1) / scaledWidth;
+    const pixelsPerCanvasY = (image.height || 1) / scaledHeight;
+
+    const leftPx = (selTL.x - imgTL.x) * pixelsPerCanvasX;
+    const topPx = (selTL.y - imgTL.y) * pixelsPerCanvasY;
+    const widthPx = (selBR.x - selTL.x) * pixelsPerCanvasX;
+    const heightPx = (selBR.y - selTL.y) * pixelsPerCanvasY;
+
     return {
-      x: selectionBounds.left - imageBounds.left,
-      y: selectionBounds.top - imageBounds.top,
-      width: selectionBounds.width,
-      height: selectionBounds.height,
+      x: Math.max(0, leftPx),
+      y: Math.max(0, topPx),
+      width: Math.max(0, widthPx),
+      height: Math.max(0, heightPx),
       id: 'current-selection',
     };
   }
@@ -883,8 +902,40 @@ export class FabricCanvasManager {
 
   private notifySelectionChange(): void {
     if (this.config.onSelectionChange) {
-      const selection = this.getCurrentSelection();
+      // Provide selection relative to original image pixels for backend cropping
+      const selection = this.getSelectionRelativeToImage();
       this.config.onSelectionChange(selection);
     }
+  }
+
+  // Zoom the canvas to fit the current selection, centering it with padding
+  public zoomToCurrentSelection(paddingRatio: number = 0.1): void {
+    if (!this.canvas || !this.currentSelection) return;
+
+    const canvasWidth = this.canvas.getWidth();
+    const canvasHeight = this.canvas.getHeight();
+
+    const bounds = this.currentSelection.getBoundingRect();
+    const paddedWidth = bounds.width * (1 + paddingRatio);
+    const paddedHeight = bounds.height * (1 + paddingRatio);
+
+    const zoomX = canvasWidth / paddedWidth;
+    const zoomY = canvasHeight / paddedHeight;
+    const targetZoom = Math.min(zoomX, zoomY);
+
+    // Clamp zoom to allowed range
+    const zoom = Math.min(Math.max(targetZoom, this.config.minZoom!), this.config.maxZoom!);
+
+    const centerX = bounds.left + bounds.width / 2;
+    const centerY = bounds.top + bounds.height / 2;
+
+    this.canvas.zoomToPoint(new fabric.Point(centerX, centerY), zoom);
+
+    // Recenter so selection center is canvas center
+    const vpt = this.canvas.viewportTransform!;
+    vpt[4] = canvasWidth / 2 - centerX * zoom;
+    vpt[5] = canvasHeight / 2 - centerY * zoom;
+    this.canvas.setViewportTransform(vpt);
+    this.requestRender();
   }
 } 

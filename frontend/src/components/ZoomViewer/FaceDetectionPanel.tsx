@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Box,
   Paper,
@@ -35,6 +35,7 @@ interface FaceDetectionPanelProps {
   onFaceHighlight?: (faces: Array<{ x: number; y: number; width: number; height: number; confidence?: number }>) => void;
   enabled?: boolean;
   className?: string;
+  onFacesDetected?: (faces: Array<{ x: number; y: number; width: number; height: number }>) => void;
 }
 
 const FaceDetectionPanel: React.FC<FaceDetectionPanelProps> = ({
@@ -44,12 +45,21 @@ const FaceDetectionPanel: React.FC<FaceDetectionPanelProps> = ({
   onFaceHighlight,
   enabled = true,
   className,
+  onFacesDetected,
 }) => {
   const [autoDetect, setAutoDetect] = useState(true);
   const [showLowConfidence, setShowLowConfidence] = useState(false);
-  const [minConfidence, setMinConfidence] = useState(50);
+  const [minConfidence, setMinConfidence] = useState(60);
   const [detectionResult, setDetectionResult] = useState<FaceDetectionResult | null>(null);
   const [imageElement, setImageElement] = useState<HTMLImageElement | null>(null);
+  const lastDetectedSrcRef = useRef<string>('');
+  const isDetectingRef = useRef<boolean>(false);
+
+  const detectionConfig = useMemo(() => ({
+    model: 'full' as const,
+    minDetectionConfidence: minConfidence / 100,
+    maxNumFaces: 10,
+  }), [minConfidence]);
 
   const {
     isInitialized,
@@ -59,12 +69,9 @@ const FaceDetectionPanel: React.FC<FaceDetectionPanelProps> = ({
     analyzeFaceContent,
     updateConfig,
   } = useFaceDetection({
-    autoInitialize: false, // Disabled due to MediaPipe WASM compatibility issues
-    config: {
-      model: 'short',
-      minDetectionConfidence: minConfidence / 100,
-      maxNumFaces: 10,
-    },
+    autoInitialize: true,
+    backend: 'mediapipe',
+    config: detectionConfig,
   });
 
   // Load image and run face detection
@@ -84,6 +91,12 @@ const FaceDetectionPanel: React.FC<FaceDetectionPanelProps> = ({
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = async () => {
+      const src = img.src;
+      if (src === lastDetectedSrcRef.current || isDetectingRef.current) {
+        return;
+      }
+      lastDetectedSrcRef.current = src;
+      isDetectingRef.current = true;
       console.log('📸 Image loaded, running face detection...');
       setImageElement(img);
       try {
@@ -91,7 +104,7 @@ const FaceDetectionPanel: React.FC<FaceDetectionPanelProps> = ({
         console.log('🔍 Face detection result:', result);
         setDetectionResult(result);
         
-        // If faces are detected, highlight them on the canvas
+        // If faces are detected, highlight them on the canvas and bubble up
         if (result.facesDetected && result.faces.length > 0 && onFaceHighlight) {
           console.log(`✨ Found ${result.faces.length} faces, highlighting them`);
           const faceBoxes = result.faces.map(face => ({
@@ -102,16 +115,24 @@ const FaceDetectionPanel: React.FC<FaceDetectionPanelProps> = ({
             confidence: face.confidence,
           }));
           onFaceHighlight(faceBoxes);
+          onFacesDetected?.(faceBoxes.map(({ confidence, ...box }) => box));
         }
       } catch (err) {
         console.error('❌ Face detection failed:', err);
+      } finally {
+        isDetectingRef.current = false;
       }
     };
     img.onerror = () => {
       console.error('❌ Failed to load image for face detection');
     };
-    img.src = imageUrl;
-  }, [imageUrl, autoDetect, isInitialized, enabled, detectFaces, onFaceHighlight]);
+    const absoluteSrc = imageUrl.startsWith('http')
+      ? imageUrl
+      : new URL(imageUrl, window.location.origin).toString();
+    img.crossOrigin = 'anonymous';
+    img.src = absoluteSrc;
+  // Only re-run when the URL string itself changes or init toggles
+  }, [imageUrl, autoDetect, isInitialized, enabled]);
 
   // Update detection config when confidence changes
   useEffect(() => {
@@ -159,6 +180,19 @@ const FaceDetectionPanel: React.FC<FaceDetectionPanelProps> = ({
 
   const filteredFaces = getFilteredFaces();
 
+  useEffect(() => {
+    if (filteredFaces.length > 0 && onFaceHighlight) {
+      const faceBoxes = filteredFaces.map(face => ({
+        x: face.bbox.originX,
+        y: face.bbox.originY,
+        width: face.bbox.width,
+        height: face.bbox.height,
+        confidence: face.confidence,
+      }));
+      onFaceHighlight(faceBoxes);
+    }
+  }, [filteredFaces, onFaceHighlight]);
+
   if (!enabled) {
     return (
       <Paper elevation={1} {...(className && { className })} sx={{ p: 2 }}>
@@ -190,24 +224,16 @@ const FaceDetectionPanel: React.FC<FaceDetectionPanelProps> = ({
     <Paper elevation={1} {...(className && { className })} sx={{ p: 2 }}>
       {/* Header */}
       <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
-        <FaceIcon color="disabled" sx={{ mr: 1 }} />
+        <FaceIcon color={isInitialized ? 'primary' : 'disabled'} sx={{ mr: 1 }} />
         <Typography variant="subtitle1">Face Detection</Typography>
-        <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>
-          (Temporarily Disabled)
-        </Typography>
       </Box>
 
       {/* Status Notice */}
-      <Alert severity="info" sx={{ mb: 2 }}>
-        <Typography variant="body2">
-          <strong>Face detection is temporarily disabled</strong> due to MediaPipe WASM compatibility issues.
-          <br />All other features are fully functional:
-          <br />• ✅ Image viewer with zoom and pan (Hold Alt + Drag)
-          <br />• ✅ Selection tools (Click "Select" then draw rectangles)
-          <br />• ✅ Clear selection functionality
-          <br />• ✅ Enhancement controls
-        </Typography>
-      </Alert>
+      {!isInitialized && !isLoading && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          Face detection not initialized yet. It will start automatically when resources are ready.
+        </Alert>
+      )}
 
       {/* Error State */}
       {error && (
@@ -236,11 +262,7 @@ const FaceDetectionPanel: React.FC<FaceDetectionPanelProps> = ({
         </Alert>
       )}
       
-      {!isInitialized && !isLoading && !error && (
-        <Alert severity="warning" sx={{ mb: 2 }}>
-          Face detection not initialized
-        </Alert>
-      )}
+      {/* Keep minimal status rendering */}
 
       {/* Controls */}
       <Box sx={{ mb: 2 }}>
@@ -393,4 +415,4 @@ const FaceDetectionPanel: React.FC<FaceDetectionPanelProps> = ({
   );
 };
 
-export default FaceDetectionPanel; 
+export default React.memo(FaceDetectionPanel);

@@ -419,6 +419,45 @@ class FileManager {
     await fs.copyFile(metadata.path, newPath);
     return newPath;
   }
+
+  // Create a new file entry from a Buffer
+  public async createFileFromBuffer(
+    buffer: Buffer,
+    originalName: string,
+    mimetype: string,
+    sessionId: string
+  ): Promise<FileMetadata> {
+    const fileId = uuidv4();
+    const now = new Date();
+    const extension = originalName.includes('.') ? originalName.split('.').pop() : 'png';
+    const filename = `${fileId}.${extension}`;
+    const sessionDir = path.join(paths.UPLOAD_DIR, sessionId);
+    try {
+      await fs.access(sessionDir);
+    } catch {
+      await fs.mkdir(sessionDir, { recursive: true });
+    }
+    const filePath = path.join(sessionDir, filename);
+    await fs.writeFile(filePath, buffer);
+    const stats = await fs.stat(filePath);
+
+    const metadata: FileMetadata = {
+      id: fileId,
+      filename,
+      originalName,
+      mimetype,
+      size: stats.size,
+      path: filePath,
+      sessionId,
+      uploadedAt: now,
+      lastAccessed: now,
+      isProcessed: true,
+      processingResults: [],
+    };
+
+    await this.saveFileMetadata(metadata);
+    return metadata;
+  }
 }
 
 // Create singleton instance

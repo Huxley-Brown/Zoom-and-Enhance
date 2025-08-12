@@ -14,6 +14,7 @@ import {
   Image as ImageIcon,
 } from '@mui/icons-material';
 import { useDropzone } from 'react-dropzone';
+import { apiClient } from '../../services/apiClient';
 
 interface UploadedFile {
   file: File;
@@ -22,10 +23,28 @@ interface UploadedFile {
   progress: number;
   uploaded: boolean;
   error?: string;
+  // Backend response data
+  fileId?: string;
+  fileUrl?: string;
+  thumbnailUrl?: string;
+  metadata?: any;
 }
 
-const FileUpload: React.FC = () => {
+interface FileUploadProps {
+  onFileUploaded?: (file: UploadedFile) => void;
+  onAllFilesUploaded?: (files: UploadedFile[]) => void;
+  onOpenViewer?: (fileId: string) => void;
+  maxFiles?: number;
+}
+
+const FileUpload: React.FC<FileUploadProps> = ({ 
+  onFileUploaded, 
+  onAllFilesUploaded,
+  onOpenViewer,
+  maxFiles = 10 
+}) => {
   const [files, setFiles] = useState<UploadedFile[]>([]);
+  const [isUploading, setIsUploading] = useState(false);
   const fileIdCounter = useRef(0);
 
   const onDrop = useCallback((acceptedFiles: File[]) => {
@@ -33,6 +52,12 @@ const FileUpload: React.FC = () => {
     
     if (acceptedFiles.length === 0) {
       console.log('⚠️ No files accepted');
+      return;
+    }
+
+    // Check file limit
+    if (files.length + acceptedFiles.length > maxFiles) {
+      console.log(`⚠️ Too many files. Maximum ${maxFiles} allowed.`);
       return;
     }
     
@@ -51,11 +76,12 @@ const FileUpload: React.FC = () => {
     
     setFiles(prev => [...prev, ...newFiles]);
 
-    // Simulate upload process for each file
+    // Start upload process for each file
     newFiles.forEach(newFile => {
       uploadFile(newFile);
     });
-  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [files.length, maxFiles]);
 
   const onDropAccepted = useCallback((acceptedFiles: File[]) => {
     console.log('✅ onDropAccepted:', acceptedFiles.length, 'files');
@@ -78,42 +104,84 @@ const FileUpload: React.FC = () => {
     onDropAccepted,
     onDropRejected,
     accept: {
-      'image/*': ['.jpeg', '.jpg', '.png', '.gif', '.bmp', '.webp']
+      'image/*': ['.jpeg', '.jpg', '.png', '.webp'] // Match backend supported formats
     },
     multiple: true,
     noClick: false,
     noKeyboard: false,
-    disabled: false,
+    disabled: isUploading,
+    maxSize: 10 * 1024 * 1024, // 10MB max file size
   });
 
-  const uploadFile = (uploadedFile: UploadedFile) => {
+  const uploadFile = async (uploadedFile: UploadedFile) => {
     console.log('📤 Starting upload for:', uploadedFile.file.name);
+    setIsUploading(true);
     
-    const interval = setInterval(() => {
-      setFiles(prev => {
-        const file = prev.find(f => f.id === uploadedFile.id);
-        if (!file || file.progress >= 100) {
-          clearInterval(interval);
-          if (file && file.progress >= 100) {
-            setTimeout(() => {
-              setFiles(prev => prev.map(f =>
-                f.id === uploadedFile.id 
-                  ? { ...f, uploaded: true }
-                  : f
-              ));
-              console.log('✅ Upload completed for:', uploadedFile.file.name);
-            }, 200);
-          }
-          return prev;
+    try {
+      // Upload file with progress tracking
+      const response = await apiClient.uploadSingleFile(
+        uploadedFile.file,
+        (progressEvent) => {
+          const progress = Math.round((progressEvent.loaded * 100) / progressEvent.total!);
+          setFiles(prev => prev.map(f =>
+            f.id === uploadedFile.id 
+              ? { ...f, progress }
+              : f
+          ));
         }
-        
-        return prev.map(f => 
-          f.id === uploadedFile.id 
-            ? { ...f, progress: Math.min(f.progress + 20, 100) }
-            : f
+      );
+
+      if (response.success && response.data) {
+        // Update file with backend response
+        const updatedFile: UploadedFile = {
+          ...uploadedFile,
+          progress: 100,
+          uploaded: true,
+          fileId: response.data.data.fileId,
+          fileUrl: response.data.data.url,
+          thumbnailUrl: response.data.data.thumbnailUrl,
+          metadata: response.data.data,
+        };
+
+        setFiles(prev => prev.map(f =>
+          f.id === uploadedFile.id ? updatedFile : f
+        ));
+
+        console.log('✅ Upload completed for:', uploadedFile.file.name);
+        console.log('📊 Backend response:', response.data);
+
+        // Notify parent component
+        onFileUploaded?.(updatedFile);
+        if (updatedFile.fileId) {
+          onOpenViewer?.(updatedFile.fileId);
+        }
+
+        // Check if all files are uploaded
+        const currentFiles = files.map(f => 
+          f.id === uploadedFile.id ? updatedFile : f
         );
-      });
-    }, 200);
+        
+        if (currentFiles.every(f => f.uploaded || f.error)) {
+          onAllFilesUploaded?.(currentFiles.filter(f => f.uploaded));
+        }
+
+      } else {
+        throw new Error(response.error?.message || 'Upload failed');
+      }
+
+    } catch (error) {
+      console.error('❌ Upload failed for:', uploadedFile.file.name, error);
+      
+      const errorMessage = error instanceof Error ? error.message : 'Upload failed';
+      
+      setFiles(prev => prev.map(f =>
+        f.id === uploadedFile.id 
+          ? { ...f, progress: 0, error: errorMessage }
+          : f
+      ));
+    } finally {
+      setIsUploading(false);
+    }
   };
 
   const removeFile = (fileId: string) => {
@@ -125,6 +193,18 @@ const FileUpload: React.FC = () => {
       }
       return prev.filter(f => f.id !== fileId);
     });
+  };
+
+  const retryUpload = (uploadedFile: UploadedFile) => {
+    console.log('🔄 Retrying upload for:', uploadedFile.file.name);
+    setFiles(prev => prev.map(f => {
+      if (f.id === uploadedFile.id) {
+        const { error, ...restFile } = f;
+        return { ...restFile, progress: 0 };
+      }
+      return f;
+    }));
+    uploadFile(uploadedFile);
   };
 
   const handleUploadClick = () => {
@@ -186,7 +266,7 @@ const FileUpload: React.FC = () => {
         </Typography>
         
         <Typography variant="caption" color="textSecondary">
-          Supports: JPEG, PNG, GIF, BMP, WebP
+          Supports: JPEG, PNG, WebP (Max 10MB each)
         </Typography>
         
         <Box sx={{ mt: 3 }}>
@@ -275,7 +355,19 @@ const FileUpload: React.FC = () => {
                 )}
 
                 {uploadedFile.error && (
-                  <Alert severity="error" sx={{ mt: 1 }}>
+                  <Alert 
+                    severity="error" 
+                    sx={{ mt: 1 }}
+                    action={
+                      <Button
+                        color="inherit"
+                        size="small"
+                        onClick={() => retryUpload(uploadedFile)}
+                      >
+                        Retry
+                      </Button>
+                    }
+                  >
                     {uploadedFile.error}
                   </Alert>
                 )}
@@ -283,12 +375,13 @@ const FileUpload: React.FC = () => {
 
               {/* Actions */}
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                {uploadedFile.uploaded && (
+                {uploadedFile.uploaded && uploadedFile.fileId && (
                   <Button
                     variant="contained"
                     size="small"
                     onClick={() => {
-                      console.log('🚀 Enhance file:', uploadedFile.file.name);
+                      console.log('🚀 Enhance file:', uploadedFile.file.name, 'ID:', uploadedFile.fileId);
+                      // TODO: Navigate to enhancement page or trigger enhancement
                     }}
                   >
                     Enhance
@@ -298,6 +391,7 @@ const FileUpload: React.FC = () => {
                   onClick={() => removeFile(uploadedFile.id)}
                   color="error"
                   size="small"
+                  disabled={uploadedFile.progress > 0 && uploadedFile.progress < 100 && !uploadedFile.error}
                 >
                   <DeleteIcon />
                 </IconButton>
@@ -312,11 +406,24 @@ const FileUpload: React.FC = () => {
                 variant="contained"
                 size="large"
                 onClick={() => {
-                  console.log('🚀 Enhance all files');
+                  const uploadedFiles = files.filter(f => f.uploaded);
+                  console.log('🚀 Enhance all files:', uploadedFiles.map(f => f.fileId));
+                  // TODO: Navigate to enhancement page with multiple files
                 }}
               >
-                Enhance All Images
+                Enhance All Images ({files.filter(f => f.uploaded).length})
               </Button>
+            </Box>
+          )}
+
+          {/* Upload Status Summary */}
+          {files.length > 0 && (
+            <Box sx={{ mt: 2, p: 2, backgroundColor: 'grey.50', borderRadius: 1 }}>
+              <Typography variant="body2" color="text.secondary">
+                📊 Upload Summary: {files.filter(f => f.uploaded).length} completed, {' '}
+                {files.filter(f => f.error).length} failed, {' '}
+                {files.filter(f => !f.uploaded && !f.error).length} uploading
+              </Typography>
             </Box>
           )}
         </Box>

@@ -14,6 +14,8 @@
     "type-check": "tsc --noEmit"
   },
   "dependencies": {
+    "@tensorflow-models/blazeface": "^0.0.7",
+    "@tensorflow/tfjs": "^3.21.0",
     "@emotion/react": "^11.11.1",
     "@emotion/styled": "^11.11.0",
     "@mediapipe/camera_utils": "^0.3.1675466862",

@@ -40,7 +40,6 @@ export class FaceDetectionService {
       maxNumFaces: 10,
       ...config,
     };
-    this.initializeFaceDetection();
   }
 
   public async initialize(): Promise<void> {
@@ -77,7 +76,7 @@ export class FaceDetectionService {
 
       if (this.faceDetection.onResults) {
         this.faceDetection.onResults((_results: Results) => {
-          // Results will be handled in detectFaces method
+          // Results will be handled per-call in detectFaces
         });
       }
 
@@ -124,20 +123,22 @@ export class FaceDetectionService {
         this.faceDetection.onResults((results: Results) => {
           if (results.detections && results.detections.length > 0) {
             results.detections.forEach((detection: any) => {
-              if (detection.boundingBox && detection.landmarks) {
+              const relBox = detection?.locationData?.relativeBoundingBox;
+              const keypoints = detection?.locationData?.relativeKeypoints || [];
+              if (relBox) {
                 const bbox = {
-                  originX: (detection.boundingBox.xCenter - detection.boundingBox.width / 2) * imageElement.width,
-                  originY: (detection.boundingBox.yCenter - detection.boundingBox.height / 2) * imageElement.height,
-                  width: detection.boundingBox.width * imageElement.width,
-                  height: detection.boundingBox.height * imageElement.height,
+                  originX: relBox.xmin * imageElement.width,
+                  originY: relBox.ymin * imageElement.height,
+                  width: relBox.width * imageElement.width,
+                  height: relBox.height * imageElement.height,
                 };
 
-                const landmarks = detection.landmarks.map((landmark: any) => ({
-                  x: landmark.x * imageElement.width,
-                  y: landmark.y * imageElement.height,
+                const landmarks = keypoints.map((kp: any) => ({
+                  x: kp.x * imageElement.width,
+                  y: kp.y * imageElement.height,
                 }));
 
-                const confidence = detection.score || 0;
+                const confidence = Array.isArray(detection.score) ? (detection.score[0] || 0) : (detection.score || 0);
 
                 detectedFaces.push({
                   bbox,

@@ -1,0 +1,36 @@
+version: '3.8'
+
+# Development override for docker-compose.yml
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+    environment:
+      - NODE_ENV=development
+      - LOG_LEVEL=debug
+      - CORS_ORIGIN=http://localhost:3000
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_NAME=${DB_NAME:-zoom_enhance}
+      - DB_USER=${DB_USER:-zoom_enhance_user}
+      - DB_PASSWORD=${DB_PASSWORD:-zoom_enhance_password}
+      - ENABLE_DATABASE_LOGGING=true
+    volumes:
+      - ./backend/src:/app/src:ro
+      - ./backend/nodemon.json:/app/nodemon.json:ro
+    command: npm run dev
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    ports:
+      - "5000:3000"
+    environment:
+      - REACT_APP_API_BASE_URL=http://localhost:3001/api
+      - CHOKIDAR_USEPOLLING=true
+    volumes:
+      - ./frontend/src:/app/src:ro
+      - ./frontend/public:/app/public:ro
+    command: npm start 
